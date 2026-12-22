@@ -1,0 +1,18 @@
+{
+  "enablePreview": "Enable Shiki read-only preview",
+  "enablePreviewDesc": "Turning this off immediately restores SiYuan's native code blocks and highlight.js highlighting.",
+  "showLineNumbers": "Show line numbers",
+  "showLineNumbersDesc": "Only affects the Shiki preview; SiYuan's native line-number setting is unchanged.",
+  "statusTitle": "Status",
+  "statusIdle": "No code blocks rendered yet",
+  "statusDisabled": "Shiki preview is disabled",
+  "statusLoading": "Loading Shiki 4.7.0 from jsDelivr…",
+  "statusReady": "Shiki 4.7.0 · ${count} code blocks rendered",
+  "statusUnsupported": "${count} code blocks use native highlighting",
+  "statusFailed": "Shiki failed to load; using native highlighting",
+  "reload": "Reload and refresh previews",
+  "reloadDesc": "Resets the Shiki module and re-renders visible code blocks; use this after a load failure or to apply a new version.",
+  "shikiLoadFailed": "Shiki failed to load; code blocks fell back to SiYuan's native highlighting. Check your network and reload from plugin settings.",
+  "saveSettingsFailed": "Failed to save Shiki preview settings. Please check the log.",
+  "previewAriaLabel": "Read-only Shiki code preview. Click or press Enter to edit."
+}
