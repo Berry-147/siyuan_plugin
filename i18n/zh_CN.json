@@ -1,0 +1,18 @@
+{
+  "enablePreview": "启用 Shiki 只读预览",
+  "enablePreviewDesc": "关闭后立即恢复思源原生代码块与 highlight.js 高亮。",
+  "showLineNumbers": "显示行号",
+  "showLineNumbersDesc": "仅在 Shiki 预览中显示行号；不影响思源原生的行号设置。",
+  "statusTitle": "运行状态",
+  "statusIdle": "尚未渲染代码块",
+  "statusDisabled": "Shiki 预览已关闭",
+  "statusLoading": "正在从 jsDelivr 加载 Shiki 4.7.0…",
+  "statusReady": "Shiki 4.7.0 · 已渲染 ${count} 个代码块",
+  "statusUnsupported": "${count} 个代码块保留原生高亮",
+  "statusFailed": "Shiki 加载失败，已回退思源原生高亮",
+  "reload": "重新加载并刷新预览",
+  "reloadDesc": "重置 Shiki 模块并重新渲染当前可见代码块；用于恢复加载失败或应用新版本。",
+  "shikiLoadFailed": "Shiki 加载失败，代码块已回退为思源原生高亮。可检查网络后在插件设置中重新加载。",
+  "saveSettingsFailed": "保存 Shiki 预览设置失败，请查看日志。",
+  "previewAriaLabel": "Shiki 只读代码预览，点击或按回车进入编辑"
+}
