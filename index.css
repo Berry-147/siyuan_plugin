@@ -1,0 +1,183 @@
+/* Shiki Code Preview — external overlay layer. No extra nodes are inserted into editor blocks. */
+
+.shiki-preview-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.code-block.shiki-preview-block {
+  background-color: var(--shiki-preview-light-bg, #f3f4f6) !important;
+}
+
+html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
+  background-color: var(--shiki-preview-dark-bg, #1e1e1e) !important;
+}
+
+/* Hide native code content without changing its box metrics; the overlay sits exactly above it. */
+.code-block.shiki-preview-block > .hljs,
+.code-block.shiki-preview-block > .hljs * {
+  visibility: hidden !important;
+}
+
+.shiki-preview {
+  display: none;
+  position: fixed;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 1em 1.6em;
+  border-radius: 0 0 var(--b3-border-radius) var(--b3-border-radius);
+  color: var(--shiki-light-fg, #1f2328);
+  background-color: var(--shiki-light-bg, #f3f4f6);
+  font-family: var(--b3-font-family-editor-code, var(--b3-font-family-code));
+  font-size: 85%;
+  font-weight: var(--b3-font-weight-editor-code, 400);
+  font-variant-ligatures: normal;
+  tab-size: 4;
+  text-align: left;
+  white-space: normal;
+  word-break: normal;
+  overflow-x: auto;
+  overflow-y: hidden;
+  cursor: text;
+  outline: none;
+  pointer-events: auto;
+  -webkit-user-modify: read-only;
+  user-select: text;
+}
+
+.shiki-preview[data-max-height="true"] {
+  overflow-y: auto;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview {
+  color: var(--shiki-dark-fg, #d4d4d4);
+  background-color: var(--shiki-dark-bg, #1e1e1e);
+}
+
+/* Tokens carry --shiki-light and --shiki-dark inline variables from Shiki's dual-theme output. */
+.shiki-preview .shiki-line-code span {
+  color: var(--shiki-light, currentColor);
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-code span {
+  color: var(--shiki-dark, var(--shiki-light, inherit)) !important;
+}
+
+.shiki-preview:focus-visible {
+  outline: 2px solid var(--b3-theme-primary);
+  outline-offset: -2px;
+}
+
+.shiki-preview .shiki-code {
+  display: block;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+}
+
+.shiki-preview .shiki-line {
+  display: flex;
+  align-items: flex-start;
+  min-height: 1.625em;
+  min-height: 1lh;
+  line-height: inherit;
+}
+
+.shiki-preview .shiki-line-no {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-width: 2.75em;
+  padding-right: .8em;
+  color: rgba(0, 0, 0, .56);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-no {
+  color: rgba(255, 255, 255, .5);
+}
+
+html[data-shiki-preview-lines="false"] .shiki-preview .shiki-line-no {
+  display: none;
+}
+
+.shiki-preview .shiki-line-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: .85em;
+  border-left: 1px solid rgba(0, 0, 0, .1);
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-code {
+  border-left-color: rgba(255, 255, 255, .12);
+}
+
+html[data-shiki-preview-lines="false"] .shiki-preview .shiki-line-code {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.shiki-preview[data-wrap="true"] .shiki-code {
+  width: 100%;
+  min-width: 0;
+}
+
+.shiki-preview[data-wrap="true"] .shiki-line-code {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.shiki-preview .shiki-measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+  font-variant-ligatures: none;
+}
+
+/* Keep the native language label readable against the VS Code background. */
+.code-block.shiki-preview-block > .protyle-action .protyle-action__language {
+  color: var(--shiki-preview-light-fg, #1f2328) !important;
+  opacity: .66;
+}
+
+html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block > .protyle-action .protyle-action__language {
+  color: var(--shiki-preview-dark-fg, #d4d4d4) !important;
+  opacity: .72;
+}
+
+.code-block.shiki-preview-block.shiki-preview-hover > .protyle-action .protyle-icon {
+  opacity: .86;
+}
+
+.code-block.shiki-preview-block.shiki-preview-hover > .protyle-action .protyle-action__language {
+  opacity: .86;
+}
+
+.code-block.shiki-preview-block > .protyle-action .protyle-action__language:hover {
+  opacity: 1;
+}
+
+/* Plugin settings panel helpers. */
+.shiki-preview-settings__status {
+  max-width: 420px;
+  color: var(--b3-theme-on-surface);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.shiki-preview-settings__reload {
+  cursor: pointer;
+}
