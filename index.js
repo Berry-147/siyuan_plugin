@@ -102,6 +102,10 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this.shiki = null;
         this.shikiLoading = null;
         this.shikiFailure = null;
+        this.shikiSource = "";
+        this.cdnShiki = null;
+        this.cdnShikiLoading = null;
+        this.cdnShikiFailure = null;
         this.localVendorFailed = false;
         this.reloadNonce = 0;
         this.loadErrorShown = false;
@@ -346,6 +350,10 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this.shiki = null;
         this.shikiLoading = null;
         this.shikiFailure = null;
+        this.shikiSource = "";
+        this.cdnShiki = null;
+        this.cdnShikiLoading = null;
+        this.cdnShikiFailure = null;
         this.localVendorFailed = false;
         this.reloadNonce++;
         this.loadErrorShown = false;
@@ -1128,10 +1136,38 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             state.needsRender = true;
             return;
         }
-        const shikiLang = this._resolveShikiLanguage(shiki, latest.langRaw);
+        let shikiLang = this._resolveShikiLanguage(shiki, latest.langRaw);
         if (!shikiLang) {
-            this._markInactive(block, state, key, "unsupported");
-            return;
+            let cdnShiki;
+            try {
+                cdnShiki = await this._loadCdnShiki();
+            } catch (error) {
+                if (!this.disposed) {
+                    console.warn(`[${this.name}] online Shiki fallback failed for "${latest.langRaw}"`, error);
+                    this._markInactive(block, state, key, "failed");
+                }
+                return;
+            }
+            if (this.disposed || !this.settings.enabled || epoch !== this.epoch ||
+                !this._isCurrent(block, state) || state.editing) {
+                return;
+            }
+            const afterCdn = this._getBlockInfo(block);
+            if (!afterCdn) {
+                return;
+            }
+            const afterCdnKey = makeKey(afterCdn);
+            if (afterCdnKey !== key) {
+                state.pendingKey = afterCdnKey;
+                state.needsRender = true;
+                return;
+            }
+            shiki = cdnShiki;
+            shikiLang = this._resolveShikiLanguage(shiki, afterCdn.langRaw);
+            if (!shikiLang) {
+                this._markInactive(block, state, key, "unsupported");
+                return;
+            }
         }
         let html;
         try {
@@ -1177,7 +1213,11 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         return base + (this.reloadNonce ? `?r=${this.reloadNonce}` : "");
     }
 
-    _acceptShiki(mod) {
+    _importModule(url) {
+        return dynamicImport(url);
+    }
+
+    _acceptShiki(mod, source) {
         if (!mod || typeof mod.codeToHtml !== "function") {
             throw new Error("Shiki module has no codeToHtml export");
         }
@@ -1185,6 +1225,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             throw new Error("Plugin disposed");
         }
         this.shiki = mod;
+        this.shikiSource = source;
         this.shikiLoading = null;
         this.shikiFailure = null;
         this._scheduleStatusUpdate();
@@ -1202,13 +1243,13 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             return Promise.reject(this.shikiFailure);
         }
         const remoteUrl = SHIKI_CDN_URL + (this.reloadNonce ? `?retry=${this.reloadNonce}` : "");
-        const loadRemote = () => dynamicImport(remoteUrl).then((mod) => this._acceptShiki(mod));
+        const loadRemote = () => this._importModule(remoteUrl).then((mod) => this._acceptShiki(mod, "cdn"));
         const localUrl = this._getLocalShikiUrl();
         let attempt;
         if (this.localVendorFailed) {
             attempt = loadRemote();
         } else {
-            attempt = dynamicImport(localUrl).then((mod) => this._acceptShiki(mod)).catch((error) => {
+            attempt = this._importModule(localUrl).then((mod) => this._acceptShiki(mod, "local")).catch((error) => {
                 this.localVendorFailed = true;
                 console.warn(`[${this.name}] local Shiki bundle unavailable, falling back to CDN`, error);
                 return loadRemote();
@@ -1222,6 +1263,44 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             throw failure;
         });
         this.shikiLoading = loading;
+        this._scheduleStatusUpdate();
+        return loading;
+    }
+
+    _loadCdnShiki() {
+        if (this.shikiSource === "cdn" && this.shiki) {
+            return Promise.resolve(this.shiki);
+        }
+        if (this.cdnShiki) {
+            return Promise.resolve(this.cdnShiki);
+        }
+        if (this.cdnShikiLoading) {
+            return this.cdnShikiLoading;
+        }
+        if (this.cdnShikiFailure) {
+            return Promise.reject(this.cdnShikiFailure);
+        }
+        const remoteUrl = SHIKI_CDN_URL + (this.reloadNonce ? `?retry=${this.reloadNonce}` : "");
+        const loading = this._importModule(remoteUrl).then((mod) => {
+            if (!mod || typeof mod.codeToHtml !== "function") {
+                throw new Error("Shiki module has no codeToHtml export");
+            }
+            if (this.disposed) {
+                throw new Error("Plugin disposed");
+            }
+            this.cdnShiki = mod;
+            this.cdnShikiLoading = null;
+            this.cdnShikiFailure = null;
+            this._scheduleStatusUpdate();
+            return mod;
+        }).catch((error) => {
+            this.cdnShikiLoading = null;
+            const failure = error instanceof Error ? error : new Error(String(error));
+            this.cdnShikiFailure = failure;
+            this._scheduleStatusUpdate();
+            throw failure;
+        });
+        this.cdnShikiLoading = loading;
         this._scheduleStatusUpdate();
         return loading;
     }
@@ -1780,7 +1859,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!this.settings.enabled) {
             return this.i18n.statusDisabled || "Shiki preview is disabled";
         }
-        if (this.shikiLoading) {
+        if (this.shikiLoading || this.cdnShikiLoading) {
             return this.i18n.statusLoading || "Loading Shiki…";
         }
         if (this.shikiFailure) {
@@ -1794,7 +1873,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             }
             if (state.status === "ready" && block.classList.contains(BLOCK_CLASS)) {
                 ready++;
-            } else if (state.status === "unsupported") {
+            } else if (state.status === "unsupported" || state.status === "failed") {
                 unsupported++;
             }
         }

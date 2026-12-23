@@ -2,7 +2,7 @@
 
 为思源笔记桌面端代码块提供 **Shiki 只读语法高亮预览**：使用 VS Code 同款 TextMate 语法引擎。浅色模式采用 GitHub Light Default 多色相配色（关键字、函数、变量、字符串、数字、注释区分清晰），深色模式采用 VS Code Dark+，并随思源浅色/深色外观自动切换。
 
-当前版本：`0.1.6`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
+当前版本：`0.1.7`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
 
 ## 功能
 
@@ -12,13 +12,13 @@
   - Python、JavaScript、TypeScript、JSX、TSX、C、C++、Java、Go、Rust、JSON、YAML、XML、HTML、CSS、Shell/Bash、Markdown、SQL、C#、Kotlin、Lua、PHP、Ruby、Swift、PowerShell、Dockerfile、Diff、INI、TOML、Makefile、CMake、LaTeX、R、Objective-C、Objective-C++。
 - 点击预览中的某一行即可回到思源原生编辑，并尽量把光标放到点击的行与列；按 `Esc` 或让代码块失焦后重新生成预览。
 - 思源原生的复制按钮、语言菜单、保存、撤销和属性操作保持可用。
-- 不在内置离线语言列表中的语言会按原逻辑尝试从 jsDelivr 加载对应 Shiki 语法；无法识别的语言或加载失败时保留思源原生 highlight.js 高亮。
+- 不在内置离线语言列表中的语言会在首次使用时从 jsDelivr 加载 Shiki 4.7.0 的完整运行时与对应语法，并沿用相同的浅色/深色主题；断网、无法识别的语言或加载失败时保留思源原生 highlight.js 高亮。
 - 提供插件设置项：预览总开关、行号开关、重新加载并刷新预览。设置修改后立即生效并保存到插件私有存储。
 
 ## 加载顺序与网络
 
 1. **优先加载本地离线包**：`/plugins/siyuan-shiki-code-preview/vendor/shiki-entry.js`（随插件安装，不访问网络）。
-2. 本地资源缺失或加载失败时，才回退到 jsDelivr：`https://cdn.jsdelivr.net/npm/shiki@4.7.0/+esm` 及其同源 `/npm/@shikijs/...` 模块。
+2. 如果本地 Shiki 无法识别代码块语言（即不在内置的 35 种语言内），或本地资源缺失/加载失败，则从 jsDelivr 加载完整 Shiki：`https://cdn.jsdelivr.net/npm/shiki@4.7.0/+esm` 及其同源 `/npm/@shikijs/...` 模块。完整运行时按页面会话缓存；失败后不会自动为每个代码块重复请求，可在设置中点击「重新加载并刷新预览」重试。
 3. 以上都失败时，回退思源原生 highlight.js 高亮，不会反复请求。
 
 **只在回退到在线模式时才会访问 jsDelivr，且只下载静态代码/语法/主题模块，不会上传笔记中的代码正文**；高亮在本机完成。可用插件设置中的「重新加载并刷新预览」重新尝试。
