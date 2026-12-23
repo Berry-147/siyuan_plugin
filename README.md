@@ -1,34 +1,27 @@
 # Shiki 代码块预览（siyuan-shiki-code-preview）
 
-为思源笔记桌面端代码块提供 **Shiki 只读语法高亮预览**：使用 VS Code 同款 TextMate 语法引擎。浅色模式采用 GitHub Light Default 多色相配色（比高对比版稍亮、更清爽，同时保持关键字、函数、变量、字符串、数字、注释的区分），深色模式采用 VS Code Dark+，并随思源浅色/深色外观自动切换。
+为思源笔记桌面端代码块提供 **Shiki 只读语法高亮预览**：使用 VS Code 同款 TextMate 语法引擎。浅色模式采用 GitHub Light Default 多色相配色（关键字、函数、变量、字符串、数字、注释区分清晰），深色模式采用 VS Code Dark+，并随思源浅色/深色外观自动切换。
 
-当前版本：`0.1.5`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
+当前版本：`0.1.6`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
 
 ## 功能
 
 - 自动处理当前已打开以及后续打开的 WYSIWYG 文档中的代码块。
-- 只读 Shiki 预览，显示行号与语法配色；浅色模式使用 `#f3f4f6` 浅灰背景和 GitHub Light Default 配色，行号栏带分隔线，便于与白色正文区分。
+- 只读 Shiki 预览，显示行号与语法配色；浅色模式使用 `#f3f4f6` 浅灰背景，行号栏带分隔线，便于与白色正文区分。
+- **内置常用语言离线运行时**：插件包的 `vendor/` 目录包含 Shiki 4.7.0 核心、Oniguruma WASM、两套主题与以下语言语法，正常安装后**断网也能使用 Shiki 高亮**：
+  - Python、JavaScript、TypeScript、JSX、TSX、C、C++、Java、Go、Rust、JSON、YAML、XML、HTML、CSS、Shell/Bash、Markdown、SQL、C#、Kotlin、Lua、PHP、Ruby、Swift、PowerShell、Dockerfile、Diff、INI、TOML、Makefile、CMake、LaTeX、R、Objective-C、Objective-C++。
 - 点击预览中的某一行即可回到思源原生编辑，并尽量把光标放到点击的行与列；按 `Esc` 或让代码块失焦后重新生成预览。
 - 思源原生的复制按钮、语言菜单、保存、撤销和属性操作保持可用。
-- 语言按 Shiki 4.7.0 内置语言与别名解析，并映射常见思源/highlight.js 名称（如 `bash`、`c++`、`yml`、`js` 等）；`plaintext`/纯文本不依赖 Shiki 直接渲染。
-- 无法识别的语言或 Shiki 加载失败时保留思源原生 highlight.js 高亮，不会循环请求。
+- 不在内置离线语言列表中的语言会按原逻辑尝试从 jsDelivr 加载对应 Shiki 语法；无法识别的语言或加载失败时保留思源原生 highlight.js 高亮。
 - 提供插件设置项：预览总开关、行号开关、重新加载并刷新预览。设置修改后立即生效并保存到插件私有存储。
 
-## 使用
+## 加载顺序与网络
 
-1. 安装并启用插件（需在思源桌面端）。
-2. 打开任意包含代码块的文档，稍候片刻即可看到 Shiki 预览。
-3. 点击代码块进入原生编辑；编辑结束、失焦或按 `Esc` 后恢复预览。
-4. 在「设置 → 插件 → Shiki 代码块预览」中可开关预览、开关行号或重新加载 Shiki。
+1. **优先加载本地离线包**：`/plugins/siyuan-shiki-code-preview/vendor/shiki-entry.js`（随插件安装，不访问网络）。
+2. 本地资源缺失或加载失败时，才回退到 jsDelivr：`https://cdn.jsdelivr.net/npm/shiki@4.7.0/+esm` 及其同源 `/npm/@shikijs/...` 模块。
+3. 以上都失败时，回退思源原生 highlight.js 高亮，不会反复请求。
 
-## 网络与隐私
-
-- Shiki 不是重型本地依赖，而是运行时按需从 jsDelivr 加载：
-  - `https://cdn.jsdelivr.net/npm/shiki@4.7.0/+esm` 及其同源的 `/npm/@shikijs/...` 模块。
-  - 包括 Shiki 核心、Oniguruma WASM、`light-plus`/`dark-plus` 主题，以及当前代码块所用语言的语法模块。
-- **只下载代码库与静态语法/主题模块，不会上传笔记中的代码正文**；高亮在本机完成。
-- 首次渲染需要联网，之后由 Chromium 会话缓存复用，通常不再重复下载。离线或 CDN 不可用时自动回退为思源原生高亮。
-- 如网络环境无法访问 jsDelivr，可先保持原生高亮；待网络恢复后在插件设置中点击「重新加载并刷新预览」。
+**只在回退到在线模式时才会访问 jsDelivr，且只下载静态代码/语法/主题模块，不会上传笔记中的代码正文**；高亮在本机完成。可用插件设置中的「重新加载并刷新预览」重新尝试。
 
 ## 数据写入范围
 
@@ -40,9 +33,8 @@
 
 - 仅支持桌面端 WYSIWYG 编辑器内的代码块；导出、预览、集市 README 等只读渲染区域不处理。
 - 只读预览中不支持直接编辑；需要编辑时点击代码块回到思源原生编辑。
-- 纯文本（`text`/`plaintext`/`txt`）不加载 Shiki 模块，直接按纯文本渲染。
-- 语言支持范围取决于 Shiki 4.7.0 内置语言；Shiki 不支持的语言保留思源原生高亮。
-- 这是本地原型包，未发布到集市，也未声明发布者身份或内核端代码。
+- 纯文本（`text`/`plaintext`/`txt`）直接按纯文本渲染；不在内置离线语言列表中的语言需要联网按需加载或回退思源原生高亮。
+- Shiki 内置主题与语法来自 Shiki 4.7.0；本插件不修改 Shiki 源码，仅将其模块作为本地依赖随包分发（MIT 许可）。
 
 ## 文件
 
@@ -50,4 +42,5 @@
 - `index.js`：CommonJS 插件入口（无需构建）。
 - `index.css`：预览与设置面板样式。
 - `i18n/zh_CN.json`、`i18n/en_US.json`：界面文案。
+- `vendor/`：本地 Shiki 离线运行时（`shiki-entry.js`、`core.js`、`engine.js`、`onig.wasm`、`themes/`、`langs/`）。
 - `README.md`：本说明。

@@ -102,6 +102,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this.shiki = null;
         this.shikiLoading = null;
         this.shikiFailure = null;
+        this.localVendorFailed = false;
         this.reloadNonce = 0;
         this.loadErrorShown = false;
         this.renderQueue = [];
@@ -345,6 +346,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this.shiki = null;
         this.shikiLoading = null;
         this.shikiFailure = null;
+        this.localVendorFailed = false;
         this.reloadNonce++;
         this.loadErrorShown = false;
         this.epoch++;
@@ -1170,6 +1172,25 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this._applyPreview(block, state, built, key, epoch);
     }
 
+    _getLocalShikiUrl() {
+        const base = `${window.location.origin}/plugins/${encodeURIComponent(this.name)}/vendor/shiki-entry.js`;
+        return base + (this.reloadNonce ? `?r=${this.reloadNonce}` : "");
+    }
+
+    _acceptShiki(mod) {
+        if (!mod || typeof mod.codeToHtml !== "function") {
+            throw new Error("Shiki module has no codeToHtml export");
+        }
+        if (this.disposed) {
+            throw new Error("Plugin disposed");
+        }
+        this.shiki = mod;
+        this.shikiLoading = null;
+        this.shikiFailure = null;
+        this._scheduleStatusUpdate();
+        return mod;
+    }
+
     _loadShiki() {
         if (this.shiki) {
             return Promise.resolve(this.shiki);
@@ -1180,20 +1201,20 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (this.shikiFailure) {
             return Promise.reject(this.shikiFailure);
         }
-        const url = SHIKI_CDN_URL + (this.reloadNonce ? `?retry=${this.reloadNonce}` : "");
-        const loading = dynamicImport(url).then((mod) => {
-            if (!mod || typeof mod.codeToHtml !== "function") {
-                throw new Error("Shiki module has no codeToHtml export");
-            }
-            if (this.disposed) {
-                throw new Error("Plugin disposed");
-            }
-            this.shiki = mod;
-            this.shikiLoading = null;
-            this.shikiFailure = null;
-            this._scheduleStatusUpdate();
-            return mod;
-        }).catch((error) => {
+        const remoteUrl = SHIKI_CDN_URL + (this.reloadNonce ? `?retry=${this.reloadNonce}` : "");
+        const loadRemote = () => dynamicImport(remoteUrl).then((mod) => this._acceptShiki(mod));
+        const localUrl = this._getLocalShikiUrl();
+        let attempt;
+        if (this.localVendorFailed) {
+            attempt = loadRemote();
+        } else {
+            attempt = dynamicImport(localUrl).then((mod) => this._acceptShiki(mod)).catch((error) => {
+                this.localVendorFailed = true;
+                console.warn(`[${this.name}] local Shiki bundle unavailable, falling back to CDN`, error);
+                return loadRemote();
+            });
+        }
+        const loading = attempt.catch((error) => {
             this.shikiLoading = null;
             const failure = error instanceof Error ? error : new Error(String(error));
             this.shikiFailure = failure;
