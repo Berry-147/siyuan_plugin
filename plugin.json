@@ -2,7 +2,7 @@
   "name": "siyuan-shiki-code-preview",
   "author": "Berry-147",
   "url": "https://github.com/Berry-147/siyuan_plugin",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "minAppVersion": "3.9.0",
   "backends": [
     "all"

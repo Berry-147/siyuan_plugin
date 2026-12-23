@@ -127,6 +127,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this.onViewportChange = () => this._scheduleOverlaySync();
         this.onFocusOut = (event) => this._handleFocusOut(event);
         this.onDocKeyDown = (event) => this._handleDocKeyDown(event);
+        this.onSelectionChange = () => this._handleSelectionChange();
+        this.onOutsidePointerDown = (event) => this._handleOutsidePointerDown(event);
+        this.onWindowBlur = () => this._handleWindowBlur();
     }
 
     async onload() {
@@ -1764,11 +1767,58 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!state || !state.editing || !block.isConnected) {
             return;
         }
-        const active = document.activeElement;
-        if (active instanceof Node && block.contains(active)) {
+        if (this._isSelectionInBlock(block)) {
             return;
         }
         this._exitEdit(block, state, false);
+    }
+
+    _isSelectionInBlock(block) {
+        if (!block || typeof window.getSelection !== "function") {
+            return false;
+        }
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0) {
+            return false;
+        }
+        for (let i = 0; i < selection.rangeCount; i++) {
+            const range = selection.getRangeAt(i);
+            if (block.contains(range.startContainer) || block.contains(range.endContainer)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    _exitEditingBlocks(predicate) {
+        if (this.disposed) {
+            return;
+        }
+        for (const [block, state] of Array.from(this.states.entries())) {
+            if (!state.editing || !block.isConnected) {
+                continue;
+            }
+            if (predicate && !predicate(block, state)) {
+                continue;
+            }
+            this._exitEdit(block, state, false);
+        }
+    }
+
+    _handleSelectionChange() {
+        this._exitEditingBlocks((block) => !this._isSelectionInBlock(block));
+    }
+
+    _handleOutsidePointerDown(event) {
+        const target = event.target;
+        if (!target) {
+            return;
+        }
+        this._exitEditingBlocks((block) => !block.contains(target));
+    }
+
+    _handleWindowBlur() {
+        this._exitEditingBlocks();
     }
 
     _handleDocKeyDown(event) {
@@ -1779,16 +1829,28 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!(target instanceof Element)) {
             return;
         }
-        const block = target.closest(".code-block");
-        if (!block) {
-            return;
-        }
-        const state = this.states.get(block);
-        if (!state || !state.editing) {
-            return;
-        }
-        if (!target.closest('.hljs [contenteditable="true"]')) {
-            return;
+        let block = target.closest(".code-block");
+        let state = block ? this.states.get(block) : null;
+        if (block) {
+            if (!state || !state.editing || !target.closest('.hljs [contenteditable="true"]')) {
+                return;
+            }
+        } else {
+            // 思源编辑时通常把焦点挂在最外层的 .protyle-wysiwyg 上，
+            // 而不是代码块内部。这时用当前选区判断 Esc 属于哪个正在编辑的代码块。
+            if (!target.closest(".protyle-wysiwyg")) {
+                return;
+            }
+            for (const [candidate, candidateState] of this.states) {
+                if (candidateState.editing && candidate.isConnected && this._isSelectionInBlock(candidate)) {
+                    block = candidate;
+                    state = candidateState;
+                    break;
+                }
+            }
+            if (!block || !state) {
+                return;
+            }
         }
         event.preventDefault();
         event.stopPropagation();
@@ -1819,6 +1881,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
     _bindGlobalInteractions() {
         document.addEventListener("focusout", this.onFocusOut, true);
         document.addEventListener("keydown", this.onDocKeyDown, true);
+        document.addEventListener("selectionchange", this.onSelectionChange);
+        document.addEventListener("pointerdown", this.onOutsidePointerDown, true);
+        window.addEventListener("blur", this.onWindowBlur);
         window.addEventListener("scroll", this.onViewportChange, true);
         window.addEventListener("resize", this.onViewportChange, true);
     }
@@ -1826,6 +1891,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
     _unbindGlobalInteractions() {
         document.removeEventListener("focusout", this.onFocusOut, true);
         document.removeEventListener("keydown", this.onDocKeyDown, true);
+        document.removeEventListener("selectionchange", this.onSelectionChange);
+        document.removeEventListener("pointerdown", this.onOutsidePointerDown, true);
+        window.removeEventListener("blur", this.onWindowBlur);
         window.removeEventListener("scroll", this.onViewportChange, true);
         window.removeEventListener("resize", this.onViewportChange, true);
         for (const id of this.exitTimers) {

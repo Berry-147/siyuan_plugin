@@ -2,7 +2,7 @@
 
 为思源笔记桌面端代码块提供 **Shiki 只读语法高亮预览**：使用 VS Code 同款 TextMate 语法引擎。浅色模式采用 GitHub Light Default 多色相配色（关键字、函数、变量、字符串、数字、注释区分清晰），深色模式采用 VS Code Dark+，并随思源浅色/深色外观自动切换。
 
-当前版本：`0.1.7`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
+当前版本：`0.1.8`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
 
 ## 功能
 
@@ -10,7 +10,7 @@
 - 只读 Shiki 预览，显示行号与语法配色；浅色模式使用 `#f3f4f6` 浅灰背景，行号栏带分隔线，便于与白色正文区分。
 - **内置常用语言离线运行时**：插件包的 `vendor/` 目录包含 Shiki 4.7.0 核心、Oniguruma WASM、两套主题与以下语言语法，正常安装后**断网也能使用 Shiki 高亮**：
   - Python、JavaScript、TypeScript、JSX、TSX、C、C++、Java、Go、Rust、JSON、YAML、XML、HTML、CSS、Shell/Bash、Markdown、SQL、C#、Kotlin、Lua、PHP、Ruby、Swift、PowerShell、Dockerfile、Diff、INI、TOML、Makefile、CMake、LaTeX、R、Objective-C、Objective-C++。
-- 点击预览中的某一行即可回到思源原生编辑，并尽量把光标放到点击的行与列；按 `Esc` 或让代码块失焦后重新生成预览。
+- 点击预览中的某一行即可回到思源原生编辑，并尽量把光标放到点击的行与列；光标离开该代码块、点击其他控件、窗口失焦或按 `Esc` 后重新生成预览。
 - 思源原生的复制按钮、语言菜单、保存、撤销和属性操作保持可用。
 - 不在内置离线语言列表中的语言会在首次使用时从 jsDelivr 加载 Shiki 4.7.0 的完整运行时与对应语法，并沿用相同的浅色/深色主题；断网、无法识别的语言或加载失败时保留思源原生 highlight.js 高亮。
 - 提供插件设置项：预览总开关、行号开关、重新加载并刷新预览。设置修改后立即生效并保存到插件私有存储。
