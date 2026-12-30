@@ -292,9 +292,11 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this.themeMediaHandler = null;
         this.eventHandlers = {};
         this.overlaySyncRaf = 0;
+        this.smoothScroll = null;
         this.layer = null;
         this.resizeObserver = null;
         this.clipCache = null;
+        this.clipAncestors = new WeakMap();
         this.onViewportChange = () => this._scheduleOverlaySync();
         this.onFocusOut = (event) => this._handleFocusOut(event);
         this.onDocKeyDown = (event) => this._handleDocKeyDown(event);
@@ -382,6 +384,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             cancelAnimationFrame(this.overlaySyncRaf);
             this.overlaySyncRaf = 0;
         }
+        this._cancelSmoothScroll();
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
@@ -992,6 +995,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             collapsed: false,
             innerFolds: new Set(),
             foldRanges: new Map(),
+            hljsEl: null,
+            padTop: 0,
+            lastGeom: null,
         };
         this.states.set(block, state);
         if (this.resizeObserver) {
@@ -1118,6 +1124,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
         if (state) {
             state.previewEl = null;
+            state.lastGeom = null;
         }
         block.classList.remove(BLOCK_CLASS, HOVER_CLASS);
         this._clearBlockFoldLayout(block);
@@ -1201,15 +1208,45 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
 
     _syncAllOverlays() {
         this.clipCache = new Map();
+        const plans = [];
         try {
+            // Pass 1 (READ ONLY): gather all layout metrics without interleaving DOM writes.
             for (const [block, state] of this.states) {
-                if (state.previewEl) {
-                    this._positionOverlay(block, state);
+                if (!state.previewEl) {
+                    continue;
                 }
+                plans.push(this._measureOverlay(block, state));
             }
         } finally {
             this.clipCache = null;
         }
+        // Pass 2 (WRITE ONLY): apply only changed styles using GPU-composited transform.
+        for (let i = 0; i < plans.length; i++) {
+            this._applyOverlayPlan(plans[i]);
+        }
+    }
+
+    _getClipAncestors(block, protyle) {
+        const key = protyle || block;
+        const cached = this.clipAncestors && this.clipAncestors.get(key);
+        if (cached && cached.every((item) => item.el.isConnected)) {
+            return cached;
+        }
+        const list = [];
+        let el = block.parentElement;
+        while (el && el !== document.body && el !== document.documentElement) {
+            const style = window.getComputedStyle(el);
+            const clipsX = ["hidden", "clip", "auto", "scroll", "overlay"].includes(style.overflowX);
+            const clipsY = ["hidden", "clip", "auto", "scroll", "overlay"].includes(style.overflowY);
+            if (clipsX || clipsY) {
+                list.push({el, clipsX, clipsY});
+            }
+            el = el.parentElement;
+        }
+        if (this.clipAncestors) {
+            this.clipAncestors.set(key, list);
+        }
+        return list;
     }
 
     _getEditorClipRect(block) {
@@ -1222,23 +1259,18 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         let left = 0;
         let bottom = window.innerHeight;
         let right = window.innerWidth;
-        let el = block.parentElement;
-        while (el && el !== document.body && el !== document.documentElement) {
-            const style = window.getComputedStyle(el);
-            const clipsX = ["hidden", "clip", "auto", "scroll", "overlay"].includes(style.overflowX);
-            const clipsY = ["hidden", "clip", "auto", "scroll", "overlay"].includes(style.overflowY);
-            if (clipsX || clipsY) {
-                const rect = el.getBoundingClientRect();
-                if (clipsY) {
-                    top = Math.max(top, rect.top);
-                    bottom = Math.min(bottom, rect.bottom);
-                }
-                if (clipsX) {
-                    left = Math.max(left, rect.left);
-                    right = Math.min(right, rect.right);
-                }
+        const ancestors = this._getClipAncestors(block, protyle);
+        for (let i = 0; i < ancestors.length; i++) {
+            const item = ancestors[i];
+            const rect = item.el.getBoundingClientRect();
+            if (item.clipsY) {
+                top = Math.max(top, rect.top);
+                bottom = Math.min(bottom, rect.bottom);
             }
-            el = el.parentElement;
+            if (item.clipsX) {
+                left = Math.max(left, rect.left);
+                right = Math.min(right, rect.right);
+            }
         }
         if (protyle) {
             const protyleRect = protyle.getBoundingClientRect();
@@ -1268,37 +1300,37 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         return (block.getAttribute("style") || "").includes("max-height:");
     }
 
-    _positionOverlay(block, state) {
+    _getBlockHljs(block, state) {
+        if (state && state.hljsEl && state.hljsEl.isConnected && block.contains(state.hljsEl)) {
+            return state.hljsEl;
+        }
+        const hljs = getDirectChild(block, "hljs") || block.querySelector(".hljs");
+        if (state) {
+            state.hljsEl = hljs;
+        }
+        return hljs;
+    }
+
+    _measureOverlay(block, state) {
         const preview = state.previewEl;
-        if (!preview) {
-            return;
+        if (!preview || this.disposed || !this.settings.enabled || state.editing ||
+            !block.isConnected || !block.classList.contains(BLOCK_CLASS)) {
+            return {state, preview, visible: false};
         }
-        if (this.disposed || !this.settings.enabled || state.editing || !block.isConnected ||
-            !block.classList.contains(BLOCK_CLASS)) {
-            preview.style.display = "none";
-            return;
+        const hljs = this._getBlockHljs(block, state);
+        if (!hljs) {
+            return {state, preview, visible: false};
         }
-        const info = this._getBlockInfo(block);
-        if (!info) {
-            preview.style.display = "none";
-            return;
-        }
-        if (preview.parentNode !== this.layer) {
-            this._ensureLayer().appendChild(preview);
-        }
-        const rect = info.hljs.getBoundingClientRect();
+        const rect = hljs.getBoundingClientRect();
         if (!rect || rect.width <= 1 || rect.height <= 1) {
-            preview.style.display = "none";
-            return;
+            return {state, preview, visible: false};
         }
         const maxHeight = this._isMaxHeightBlock(block);
-        const style = window.getComputedStyle(info.hljs);
-        const padTop = maxHeight ? 0 : (parseFloat(style.paddingTop) || 0);
+        const padTop = maxHeight ? 0 : (state.padTop || 0);
         const top = rect.top + padTop;
         const height = rect.height - padTop;
         if (height <= 1) {
-            preview.style.display = "none";
-            return;
+            return {state, preview, visible: false};
         }
         const left = rect.left;
         const width = rect.width;
@@ -1310,24 +1342,71 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         const visibleBottom = Math.min(bottom, clipRect.bottom);
         const visibleRight = Math.min(right, clipRect.right);
         if (visibleBottom - visibleTop <= 1 || visibleRight - visibleLeft <= 1) {
-            preview.style.display = "none";
-            return;
+            return {state, preview, visible: false};
         }
-        preview.setAttribute("data-max-height", maxHeight ? "true" : "false");
-        preview.style.left = `${left}px`;
-        preview.style.top = `${top}px`;
-        preview.style.width = `${width}px`;
-        preview.style.height = `${height}px`;
         const insetTop = Math.max(0, visibleTop - top);
         const insetBottom = Math.max(0, bottom - visibleBottom);
         const insetLeft = Math.max(0, visibleLeft - left);
         const insetRight = Math.max(0, right - visibleRight);
-        if (insetTop > 0 || insetBottom > 0 || insetLeft > 0 || insetRight > 0) {
-            preview.style.clipPath = `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px)`;
-        } else {
-            preview.style.removeProperty("clip-path");
+        const clipPath = (insetTop > 0 || insetBottom > 0 || insetLeft > 0 || insetRight > 0)
+            ? `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px)`
+            : "";
+        return {state, preview, visible: true, left, top, width, height, clipPath, maxHeight};
+    }
+
+    _applyOverlayPlan(plan) {
+        if (!plan || !plan.preview) {
+            return;
         }
-        preview.style.display = "block";
+        const {state, preview} = plan;
+        const prev = state.lastGeom;
+        if (!plan.visible) {
+            if (!prev || prev.visible) {
+                preview.style.display = "none";
+                state.lastGeom = {visible: false};
+            }
+            return;
+        }
+        if (preview.parentNode !== this.layer) {
+            this._ensureLayer().appendChild(preview);
+        }
+        const transform = `translate3d(${plan.left}px, ${plan.top}px, 0)`;
+        const maxHeightAttr = plan.maxHeight ? "true" : "false";
+        if (!prev || prev.maxHeightAttr !== maxHeightAttr) {
+            preview.setAttribute("data-max-height", maxHeightAttr);
+        }
+        if (!prev || prev.transform !== transform) {
+            preview.style.transform = transform;
+        }
+        if (!prev || prev.width !== plan.width) {
+            preview.style.width = `${plan.width}px`;
+        }
+        if (!prev || prev.height !== plan.height) {
+            preview.style.height = `${plan.height}px`;
+        }
+        if (!prev || prev.clipPath !== plan.clipPath) {
+            if (plan.clipPath) {
+                preview.style.clipPath = plan.clipPath;
+            } else {
+                preview.style.removeProperty("clip-path");
+            }
+        }
+        if (!prev || !prev.visible) {
+            preview.style.display = "block";
+        }
+        state.lastGeom = {
+            visible: true,
+            transform,
+            width: plan.width,
+            height: plan.height,
+            clipPath: plan.clipPath,
+            maxHeightAttr,
+        };
+    }
+
+    _positionOverlay(block, state) {
+        const plan = this._measureOverlay(block, state);
+        this._applyOverlayPlan(plan);
     }
 
     _disableAllPreviews() {
@@ -1940,7 +2019,13 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         const layer = this._ensureLayer();
         layer.appendChild(preview);
         this._setGlobalThemeVars(built.vars);
-        this._copyNativeTypography(this._getBlockInfo(block), preview);
+        const infoForMetrics = this._getBlockInfo(block);
+        this._copyNativeTypography(infoForMetrics, preview);
+        state.hljsEl = infoForMetrics ? infoForMetrics.hljs : null;
+        state.padTop = (infoForMetrics && infoForMetrics.hljs && typeof window.getComputedStyle === "function")
+            ? (parseFloat(window.getComputedStyle(infoForMetrics.hljs).paddingTop) || 0)
+            : 0;
+        state.lastGeom = null;
         block.classList.add(BLOCK_CLASS);
         state.previewEl = preview;
         state.key = key;
@@ -2299,6 +2384,73 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         return document.scrollingElement || document.documentElement;
     }
 
+    _cancelSmoothScroll() {
+        if (this.smoothScroll && this.smoothScroll.raf) {
+            cancelAnimationFrame(this.smoothScroll.raf);
+        }
+        this.smoothScroll = null;
+    }
+
+    _smoothScrollBy(scroller, deltaY) {
+        const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (maxTop <= 0) {
+            return false;
+        }
+        const current = scroller.scrollTop;
+        const baseTarget = (this.smoothScroll && this.smoothScroll.scroller === scroller)
+            ? this.smoothScroll.target
+            : current;
+        const nextTarget = Math.max(0, Math.min(maxTop, baseTarget + deltaY));
+        if (Math.abs(nextTarget - current) < 0.5 && (!this.smoothScroll || this.smoothScroll.scroller !== scroller)) {
+            return false;
+        }
+        if (typeof window.requestAnimationFrame !== "function") {
+            scroller.scrollTop = nextTarget;
+            this._syncAllOverlays();
+            return true;
+        }
+        if (this.smoothScroll && this.smoothScroll.scroller !== scroller) {
+            this._cancelSmoothScroll();
+        }
+        if (!this.smoothScroll) {
+            this.smoothScroll = {scroller, target: nextTarget, raf: 0};
+        } else {
+            this.smoothScroll.target = nextTarget;
+        }
+        if (!this.smoothScroll.raf) {
+            const step = () => {
+                if (this.disposed || !this.smoothScroll || !this.smoothScroll.scroller.isConnected) {
+                    this._cancelSmoothScroll();
+                    return;
+                }
+                const s = this.smoothScroll;
+                const cur = s.scroller.scrollTop;
+                const diff = s.target - cur;
+                if (Math.abs(diff) <= 0.75) {
+                    s.scroller.scrollTop = s.target;
+                    s.raf = 0;
+                    this.smoothScroll = null;
+                    this._syncAllOverlays();
+                    return;
+                }
+                const stepDelta = diff * 0.34;
+                const next = cur + (Math.abs(stepDelta) < 1 ? Math.sign(diff) : stepDelta);
+                s.scroller.scrollTop = next;
+                // Stop if browser clamped scrollTop at top/bottom boundary.
+                if (Math.abs(s.scroller.scrollTop - cur) < 0.1) {
+                    s.raf = 0;
+                    this.smoothScroll = null;
+                    this._syncAllOverlays();
+                    return;
+                }
+                this._syncAllOverlays();
+                s.raf = window.requestAnimationFrame(step);
+            };
+            this.smoothScroll.raf = window.requestAnimationFrame(step);
+        }
+        return true;
+    }
+
     _onPreviewWheel(block, event) {
         if (this.disposed) {
             return;
@@ -2308,8 +2460,14 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!preview || event.ctrlKey) {
             return;
         }
-        let deltaX = event.deltaX || 0;
-        let deltaY = event.deltaY || 0;
+        let scale = 1;
+        if (event.deltaMode === 1) {
+            scale = 28;
+        } else if (event.deltaMode === 2) {
+            scale = Math.max(240, window.innerHeight * 0.85);
+        }
+        let deltaX = (event.deltaX || 0) * scale;
+        let deltaY = (event.deltaY || 0) * scale;
         if (event.shiftKey && deltaX === 0) {
             deltaX = deltaY;
             deltaY = 0;
@@ -2338,9 +2496,16 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             if (remainingY !== 0) {
                 const scroller = this._findEditorScroller(block);
                 if (scroller) {
-                    const before = scroller.scrollTop;
-                    scroller.scrollTop = before + remainingY;
-                    if (scroller.scrollTop !== before) {
+                    // Trackpad high-frequency micro-deltas apply directly; discrete mouse wheel ticks ease smoothly.
+                    if (event.deltaMode === 0 && Math.abs(remainingY) < 36) {
+                        this._cancelSmoothScroll();
+                        const before = scroller.scrollTop;
+                        scroller.scrollTop = before + remainingY;
+                        if (scroller.scrollTop !== before) {
+                            handled = true;
+                            this._syncAllOverlays();
+                        }
+                    } else if (this._smoothScrollBy(scroller, remainingY)) {
                         handled = true;
                     }
                 }
@@ -2348,7 +2513,6 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
         if (handled) {
             event.preventDefault();
-            this._scheduleOverlaySync();
         }
     }
 
@@ -2416,6 +2580,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
         state.editing = true;
         state.focusPreviewAfterRender = false;
+        state.lastGeom = null;
         block.classList.remove(BLOCK_CLASS, HOVER_CLASS);
         this._clearBlockFoldLayout(block);
         if (state.previewEl) {
@@ -2556,6 +2721,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
     }
 
     _handleOutsidePointerDown(event) {
+        this._cancelSmoothScroll();
         const target = event.target;
         if (!target) {
             return;

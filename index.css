@@ -36,6 +36,8 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
 .shiki-preview {
   display: none;
   position: fixed;
+  top: 0;
+  left: 0;
   box-sizing: border-box;
   margin: 0;
   padding: 0 1em 1.6em;
@@ -55,6 +57,8 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
   cursor: text;
   outline: none;
   pointer-events: auto;
+  will-change: transform;
+  contain: layout style;
   -webkit-user-modify: read-only;
   user-select: text;
 }
@@ -65,6 +69,7 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
 
 .shiki-preview[data-collapsed="true"] {
   overflow: hidden !important;
+  padding-bottom: 34px;
 }
 
 html[data-shiki-preview-theme="dark"] .shiki-preview {
@@ -327,7 +332,7 @@ html[data-shiki-preview-lines="false"][data-shiki-preview-fold="false"] .shiki-p
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 5;
+  z-index: 6;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -335,13 +340,13 @@ html[data-shiki-preview-lines="false"][data-shiki-preview-fold="false"] .shiki-p
 }
 
 .shiki-fold-fade {
-  height: 26px;
-  background: linear-gradient(to bottom, transparent, var(--shiki-light-bg, #f6f7f9));
+  height: 28px;
+  background: linear-gradient(to bottom, transparent 0%, var(--shiki-light-bg, #f6f7f9) 100%);
   pointer-events: none;
 }
 
 html[data-shiki-preview-theme="dark"] .shiki-fold-fade {
-  background: linear-gradient(to bottom, transparent, var(--shiki-dark-bg, #1b1e23));
+  background: linear-gradient(to bottom, transparent 0%, var(--shiki-dark-bg, #1b1e23) 100%);
 }
 
 .shiki-fold-bar-btn {
@@ -350,12 +355,12 @@ html[data-shiki-preview-theme="dark"] .shiki-fold-fade {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
   border: 0;
-  border-top: 1px solid rgba(0, 0, 0, .08);
+  border-top: 1px solid rgba(0, 0, 0, .09);
   border-radius: 0 0 var(--b3-border-radius) var(--b3-border-radius);
-  background: var(--shiki-light-bg, #f6f7f9);
+  background-color: var(--shiki-light-bg, #f6f7f9);
   color: #0e6e8c;
   font-family: var(--b3-font-family, sans-serif);
   font-size: 12px;
@@ -367,18 +372,18 @@ html[data-shiki-preview-theme="dark"] .shiki-fold-fade {
 }
 
 .shiki-fold-bar-btn:hover {
-  background: rgba(14, 110, 140, .09);
+  background-color: #e6eff3;
   color: #095269;
 }
 
 html[data-shiki-preview-theme="dark"] .shiki-fold-bar-btn {
-  border-top-color: rgba(255, 255, 255, .1);
-  background: var(--shiki-dark-bg, #1b1e23);
+  border-top-color: rgba(255, 255, 255, .11);
+  background-color: var(--shiki-dark-bg, #1b1e23);
   color: #4fc3dc;
 }
 
 html[data-shiki-preview-theme="dark"] .shiki-fold-bar-btn:hover {
-  background: rgba(79, 195, 220, .12);
+  background-color: #23303a;
   color: #79d8ec;
 }
 
