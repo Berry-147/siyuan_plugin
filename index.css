@@ -38,6 +38,10 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
   overflow: hidden !important;
 }
 
+.code-block.shiki-preview-block.shiki-preview-has-fold-bar > .hljs {
+  padding-bottom: 52px !important;
+}
+
 .code-block.shiki-preview-block.shiki-preview-inner-folded > .hljs {
   height: var(--shiki-inner-fold-height, auto) !important;
   max-height: var(--shiki-inner-fold-height, none) !important;
@@ -57,7 +61,7 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
   left: 0;
   box-sizing: border-box;
   margin: 0;
-  padding: 0 1em 1.6em;
+  padding: 0;
   border-radius: 0 0 var(--b3-border-radius) var(--b3-border-radius);
   color: var(--shiki-light-fg, #1f2328);
   background-color: var(--shiki-light-bg, #f6f7f9);
@@ -89,7 +93,6 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
 
 .shiki-preview[data-collapsed="true"] {
   overflow: hidden !important;
-  padding-bottom: 34px;
 }
 
 html[data-shiki-preview-theme="dark"] .shiki-preview {
@@ -111,79 +114,17 @@ html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-code span {
   outline-offset: -2px;
 }
 
-/* Compact top-right hover toolbar for quick theme switching and block folding. */
-.shiki-toolbar-anchor {
-  position: sticky;
-  top: 0;
-  left: 0;
-  height: 0;
-  z-index: 4;
-  display: flex;
-  justify-content: flex-end;
-  pointer-events: none;
-}
-
-.shiki-toolbar {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  margin: 4px 2px 0 0;
-  padding: 0 2px;
-  opacity: 0;
-  transition: opacity .15s ease;
-  pointer-events: auto;
-}
-
-.shiki-preview:hover .shiki-toolbar,
-.shiki-preview:focus-within .shiki-toolbar,
-.shiki-preview[data-collapsed="true"] .shiki-toolbar {
-  opacity: 1;
-}
-
-.shiki-tool-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid rgba(0, 0, 0, .12);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, .86);
-  color: rgba(31, 35, 40, .82);
-  font-family: var(--b3-font-family, sans-serif);
-  font-size: 11px;
-  line-height: 18px;
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
-}
-
-.shiki-tool-btn:hover {
-  background: #ffffff;
-  border-color: rgba(0, 0, 0, .24);
-  color: #1f2328;
-}
-
-html[data-shiki-preview-theme="dark"] .shiki-tool-btn {
-  border-color: rgba(255, 255, 255, .16);
-  background: rgba(38, 42, 50, .86);
-  color: rgba(226, 230, 236, .86);
-}
-
-html[data-shiki-preview-theme="dark"] .shiki-tool-btn:hover {
-  background: rgba(52, 58, 68, .96);
-  border-color: rgba(255, 255, 255, .28);
-  color: #ffffff;
-}
-
 .shiki-preview .shiki-code {
   display: block;
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
+  padding: 0 1em 1.4em;
+}
+
+.shiki-preview[data-has-fold-bar="true"] .shiki-code {
+  min-height: calc(100% - 32px);
+  padding-bottom: 1em;
 }
 
 .shiki-preview .shiki-line {
@@ -346,7 +287,7 @@ html[data-shiki-preview-lines="false"][data-shiki-preview-fold="false"] .shiki-p
   font-variant-ligatures: none;
 }
 
-/* Bottom expand bar shown when a whole code block is collapsed. */
+/* Bottom expand / collapse bar shown at the bottom of foldable code blocks. */
 .shiki-fold-bar {
   position: absolute;
   left: 0;
@@ -357,6 +298,15 @@ html[data-shiki-preview-lines="false"][data-shiki-preview-fold="false"] .shiki-p
   flex-direction: column;
   align-items: stretch;
   pointer-events: auto;
+}
+
+.shiki-fold-bar.shiki-fold-bar--expanded {
+  position: sticky;
+  left: 0;
+  right: auto;
+  bottom: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .shiki-fold-fade {

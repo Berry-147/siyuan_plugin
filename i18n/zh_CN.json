@@ -2,7 +2,7 @@
   "enablePreview": "启用 Shiki 只读预览",
   "enablePreviewDesc": "关闭后立即恢复思源原生代码块与 highlight.js 高亮。",
   "themePreset": "高亮规则与配色方案",
-  "themePresetDesc": "可在新版（Antigravity 高区分风格）与原版（GitHub Light / VS Code Dark+）之间随时切换，也支持在顶部栏或代码块右上角一键切换。",
+  "themePresetDesc": "可在新版（Antigravity 高区分风格）与原版（GitHub Light / VS Code Dark+）之间随时切换，也支持在顶部栏图标或命令面板一键切换。",
   "themePresetAntigravity": "新版（Antigravity 风格）",
   "themePresetClassic": "原版（GitHub Light / Dark+）",
   "themeShortAntigravity": "新版",

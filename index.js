@@ -40,6 +40,7 @@ const BLOCK_CLASS = "shiki-preview-block";
 const HOVER_CLASS = "shiki-preview-hover";
 const COLLAPSED_CLASS = "shiki-preview-collapsed";
 const INNER_FOLDED_CLASS = "shiki-preview-inner-folded";
+const HAS_FOLD_BAR_CLASS = "shiki-preview-has-fold-bar";
 const HOST_CLASS = "shiki-preview-host";
 const PREVIEW_CLASS = "shiki-preview";
 const THEME_ATTR = "data-shiki-preview-theme";
@@ -1314,7 +1315,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!block) {
             return;
         }
-        block.classList.remove(COLLAPSED_CLASS, INNER_FOLDED_CLASS);
+        block.classList.remove(COLLAPSED_CLASS, INNER_FOLDED_CLASS, HAS_FOLD_BAR_CLASS);
         block.style.removeProperty("--shiki-collapsed-height");
         block.style.removeProperty("--shiki-inner-fold-height");
     }
@@ -2308,35 +2309,6 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         const langKey = normalizeLangKey(info && info.langRaw);
         const foldRanges = this.settings.foldEnabled ? computeFoldRanges(rawLines, langKey) : new Map();
 
-        // Compact top-right hover toolbar for quick preset switch & whole-block folding.
-        const toolbarAnchor = document.createElement("div");
-        toolbarAnchor.className = "shiki-toolbar-anchor";
-        const toolbar = document.createElement("div");
-        toolbar.className = "shiki-toolbar";
-
-        const themeBtn = document.createElement("button");
-        themeBtn.type = "button";
-        themeBtn.className = "shiki-tool-btn";
-        themeBtn.setAttribute("data-action", "toggle-theme");
-        themeBtn.textContent = this._getPresetShortLabel();
-        themeBtn.title = replaceTemplate(
-            this.i18n.switchThemeTooltip || "Switch Shiki code block style (Current: ${preset})",
-            {preset: this._getPresetLabel()}
-        );
-        toolbar.appendChild(themeBtn);
-
-        if (this.settings.foldEnabled && lines.length >= MIN_MANUAL_FOLD_LINES) {
-            const foldBtn = document.createElement("button");
-            foldBtn.type = "button";
-            foldBtn.className = "shiki-tool-btn";
-            foldBtn.setAttribute("data-action", "toggle-fold");
-            foldBtn.textContent = this.i18n.foldButton || "Fold";
-            toolbar.appendChild(foldBtn);
-        }
-
-        toolbarAnchor.appendChild(toolbar);
-        preview.appendChild(toolbarAnchor);
-
         const codeWrap = document.createElement("div");
         codeWrap.className = "shiki-code";
         const fragment = document.createDocumentFragment();
@@ -2441,28 +2413,6 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         state.status = "ready";
         state.needsRender = false;
 
-        const themeBtn = preview.querySelector('.shiki-tool-btn[data-action="toggle-theme"]');
-        if (themeBtn) {
-            themeBtn.addEventListener("pointerdown", (event) => event.stopPropagation());
-            themeBtn.addEventListener("click", (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                if (!this.disposed) {
-                    this._toggleThemePreset(true);
-                }
-            });
-        }
-        const foldBtn = preview.querySelector('.shiki-tool-btn[data-action="toggle-fold"]');
-        if (foldBtn) {
-            foldBtn.addEventListener("pointerdown", (event) => event.stopPropagation());
-            foldBtn.addEventListener("click", (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                if (!this.disposed) {
-                    this._toggleWholeFold(block, state);
-                }
-            });
-        }
         const chevrons = preview.querySelectorAll(".shiki-fold-chevron");
         for (let i = 0; i < chevrons.length; i++) {
             const btn = chevrons[i];
@@ -2536,6 +2486,17 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         return 22;
     }
 
+    _canWholeFold(state) {
+        if (!this.settings.foldEnabled || !state) {
+            return false;
+        }
+        const autoThreshold = normalizeAutoFoldLines(this.settings.autoFoldLines);
+        const minLines = autoThreshold > 0
+            ? Math.min(FOLD_PREVIEW_LINES + 1, autoThreshold + 1)
+            : (FOLD_PREVIEW_LINES + 1);
+        return state.lineCount >= Math.max(MIN_MANUAL_FOLD_LINES, minLines);
+    }
+
     _shouldAutoFold(state) {
         if (!this.settings.foldEnabled) {
             return false;
@@ -2549,7 +2510,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!preview || !block || !block.isConnected) {
             return;
         }
-        const canFold = this.settings.foldEnabled && state.lineCount >= MIN_MANUAL_FOLD_LINES;
+        const canFold = this._canWholeFold(state);
         const shouldCollapse = canFold && (
             state.userCollapsed !== null ? state.userCollapsed : this._shouldAutoFold(state)
         );
@@ -2560,16 +2521,10 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             existingBar.parentNode.removeChild(existingBar);
         }
 
-        const foldBtn = preview.querySelector('.shiki-tool-btn[data-action="toggle-fold"]');
-        if (foldBtn) {
-            foldBtn.textContent = shouldCollapse
-                ? (this.i18n.expandButton || "Expand")
-                : (this.i18n.foldButton || "Fold");
-        }
-
         if (shouldCollapse) {
             preview.setAttribute("data-collapsed", "true");
-            block.classList.remove(INNER_FOLDED_CLASS);
+            preview.setAttribute("data-has-fold-bar", "false");
+            block.classList.remove(INNER_FOLDED_CLASS, HAS_FOLD_BAR_CLASS);
             block.style.removeProperty("--shiki-inner-fold-height");
 
             const previewLines = Math.min(FOLD_PREVIEW_LINES, Math.max(3, state.lineCount - 1));
@@ -2590,6 +2545,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             const barBtn = document.createElement("button");
             barBtn.type = "button";
             barBtn.className = "shiki-fold-bar-btn";
+            barBtn.setAttribute("data-action", "expand-block");
             barBtn.textContent = `▾ ${replaceTemplate(
                 this.i18n.foldBarExpand || "Expand all code (${total} lines, ${hidden} hidden)",
                 {total: state.lineCount, hidden: hiddenCount}
@@ -2599,7 +2555,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
                 event.preventDefault();
                 event.stopPropagation();
                 if (!this.disposed) {
-                    this._toggleWholeFold(block, state);
+                    this._toggleWholeFold(block, state, false);
                 }
             });
             bar.appendChild(fade);
@@ -2612,16 +2568,53 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         preview.setAttribute("data-collapsed", "false");
         block.classList.remove(COLLAPSED_CLASS);
         block.style.removeProperty("--shiki-collapsed-height");
+
+        if (canFold) {
+            preview.setAttribute("data-has-fold-bar", "true");
+            block.classList.add(HAS_FOLD_BAR_CLASS);
+            const bar = document.createElement("div");
+            bar.className = "shiki-fold-bar shiki-fold-bar--expanded";
+            const barBtn = document.createElement("button");
+            barBtn.type = "button";
+            barBtn.className = "shiki-fold-bar-btn";
+            barBtn.setAttribute("data-action", "collapse-block");
+            barBtn.textContent = `▴ ${replaceTemplate(
+                this.i18n.foldBarCollapse || "Collapse code block (${total} lines)",
+                {total: state.lineCount}
+            )}`;
+            barBtn.addEventListener("pointerdown", (event) => event.stopPropagation());
+            barBtn.addEventListener("click", (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!this.disposed) {
+                    this._toggleWholeFold(block, state, true);
+                }
+            });
+            bar.appendChild(barBtn);
+            preview.appendChild(bar);
+        } else {
+            preview.setAttribute("data-has-fold-bar", "false");
+            block.classList.remove(HAS_FOLD_BAR_CLASS);
+        }
+
         this._applyInnerFoldsToDom(block, state);
         this._positionOverlay(block, state);
     }
 
-    _toggleWholeFold(block, state) {
-        if (!state || !this.settings.foldEnabled || state.lineCount < MIN_MANUAL_FOLD_LINES) {
+    _toggleWholeFold(block, state, keepInView) {
+        if (!state || !this._canWholeFold(state)) {
             return;
         }
-        state.userCollapsed = !state.collapsed;
+        const collapsing = !state.collapsed;
+        state.userCollapsed = collapsing;
         this._applyFoldState(block, state);
+        if (collapsing && keepInView && block && block.isConnected && typeof block.scrollIntoView === "function") {
+            const host = this._getScrollHost(block);
+            const topBound = host ? host.getBoundingClientRect().top : 0;
+            if (block.getBoundingClientRect().top < topBound) {
+                block.scrollIntoView({block: "nearest"});
+            }
+        }
         this._scheduleOverlaySync();
     }
 
@@ -2713,19 +2706,15 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
 
         if (hiddenLines.size > 0 && !state.collapsed) {
-            const codeWrap = preview.querySelector(".shiki-code");
             const info = this._getBlockInfo(block);
             const hljsStyle = info && info.hljs && typeof window.getComputedStyle === "function"
                 ? window.getComputedStyle(info.hljs) : null;
             const padTop = hljsStyle ? (parseFloat(hljsStyle.paddingTop) || 0) : 0;
-            const previewStyle = typeof window.getComputedStyle === "function"
-                ? window.getComputedStyle(preview) : null;
-            const padBottom = previewStyle ? (parseFloat(previewStyle.paddingBottom) || 20) : 20;
-            const measuredCodeHeight = codeWrap ? codeWrap.getBoundingClientRect().height : 0;
             const lh = this._computeLineHeightPx(block, preview);
             const visibleCount = Math.max(1, rows.length - hiddenLines.size);
-            const codeHeight = measuredCodeHeight > 4 ? measuredCodeHeight : (visibleCount * lh);
-            const targetHeight = Math.ceil(padTop + codeHeight + padBottom);
+            const codeHeight = Math.ceil(visibleCount * lh + 16);
+            const foldBarHeight = preview.getAttribute("data-has-fold-bar") === "true" ? 34 : 12;
+            const targetHeight = Math.ceil(padTop + codeHeight + foldBarHeight);
             block.style.setProperty("--shiki-inner-fold-height", `${targetHeight}px`);
             block.classList.add(INNER_FOLDED_CLASS);
         } else {

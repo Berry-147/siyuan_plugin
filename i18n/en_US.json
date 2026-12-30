@@ -2,7 +2,7 @@
   "enablePreview": "Enable Shiki read-only preview",
   "enablePreviewDesc": "Turning this off immediately restores SiYuan's native code blocks and highlight.js highlighting.",
   "themePreset": "Highlight rules & color preset",
-  "themePresetDesc": "Switch anytime between New (Antigravity style) and Classic (GitHub Light / VS Code Dark+). You can also switch from the top bar or the code block hover toolbar.",
+  "themePresetDesc": "Switch anytime between New (Antigravity style) and Classic (GitHub Light / VS Code Dark+). You can also switch from the top bar icon or command palette.",
   "themePresetAntigravity": "New (Antigravity Style)",
   "themePresetClassic": "Classic (GitHub Light / Dark+)",
   "themeShortAntigravity": "New",
