@@ -1,8 +1,25 @@
-/* Shiki Code Preview — external overlay layer. No extra nodes are inserted into editor blocks. */
+/* Shiki Code Preview — external overlay layer. No extra nodes are inserted into .protyle-wysiwyg or editor blocks. */
+
+.protyle-content.shiki-preview-host {
+  position: relative;
+}
 
 .shiki-preview-layer {
   position: fixed;
   inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.shiki-preview-layer.shiki-preview-layer--local {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: 0;
+  height: 0;
+  overflow: visible;
   z-index: 1;
   pointer-events: none;
 }
@@ -57,10 +74,13 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
   cursor: text;
   outline: none;
   pointer-events: auto;
-  will-change: transform;
   contain: layout style;
   -webkit-user-modify: read-only;
   user-select: text;
+}
+
+.shiki-preview.shiki-preview--local {
+  position: absolute;
 }
 
 .shiki-preview[data-max-height="true"] {

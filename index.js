@@ -40,6 +40,7 @@ const BLOCK_CLASS = "shiki-preview-block";
 const HOVER_CLASS = "shiki-preview-hover";
 const COLLAPSED_CLASS = "shiki-preview-collapsed";
 const INNER_FOLDED_CLASS = "shiki-preview-inner-folded";
+const HOST_CLASS = "shiki-preview-host";
 const PREVIEW_CLASS = "shiki-preview";
 const THEME_ATTR = "data-shiki-preview-theme";
 const LINES_ATTR = "data-shiki-preview-lines";
@@ -443,10 +444,12 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         this.overlaySyncRaf = 0;
         this.smoothScroll = null;
         this.layer = null;
+        this.localLayers = new Map();
         this.resizeObserver = null;
         this.clipCache = null;
+        this.hostRectCache = null;
         this.clipAncestors = new WeakMap();
-        this.onViewportChange = () => this._scheduleOverlaySync();
+        this.onViewportChange = (event) => this._handleViewportChange(event);
         this.onFocusOut = (event) => this._handleFocusOut(event);
         this.onDocKeyDown = (event) => this._handleDocKeyDown(event);
         this.onSelectionChange = () => this._handleSelectionChange();
@@ -542,6 +545,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             this.layer.parentNode.removeChild(this.layer);
         }
         this.layer = null;
+        this._clearAllLocalLayers();
         this._clearGlobalThemeVars();
         document.documentElement.removeAttribute(THEME_ATTR);
         document.documentElement.removeAttribute(LINES_ATTR);
@@ -1133,6 +1137,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             attributeFilter: ["style", "linewrap", "ligatures", "data-subtype"],
         });
         this.watchers.set(root, watcher);
+        if (this.resizeObserver) {
+            this.resizeObserver.observe(root);
+        }
         this._scanRoot(root);
     }
 
@@ -1145,12 +1152,16 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             clearTimeout(watcher.timer);
         }
         watcher.observer.disconnect();
+        if (this.resizeObserver) {
+            this.resizeObserver.unobserve(root);
+        }
         this.watchers.delete(root);
         for (const [block, state] of Array.from(this.states.entries())) {
             if (root.contains(block)) {
                 this._destroyState(block, state);
             }
         }
+        this._pruneUnusedLocalLayers();
     }
 
     _scanAllRoots() {
@@ -1333,6 +1344,92 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         return this.layer;
     }
 
+    _getScrollHost(block) {
+        if (!block || typeof block.closest !== "function") {
+            return null;
+        }
+        const host = block.closest(".protyle-content");
+        if (host instanceof Element && host.isConnected) {
+            return host;
+        }
+        return null;
+    }
+
+    _ensureLocalLayer(host) {
+        let layer = this.localLayers.get(host);
+        if (!layer) {
+            layer = document.createElement("div");
+            layer.className = "shiki-preview-layer shiki-preview-layer--local";
+            layer.setAttribute("data-shiki-preview-layer", "1");
+            layer.setAttribute("contenteditable", "false");
+            host.classList.add(HOST_CLASS);
+            host.appendChild(layer);
+            this.localLayers.set(host, layer);
+        } else {
+            if (!host.classList.contains(HOST_CLASS)) {
+                host.classList.add(HOST_CLASS);
+            }
+            if (layer.parentNode !== host) {
+                host.appendChild(layer);
+            }
+        }
+        return layer;
+    }
+
+    _clearAllLocalLayers() {
+        for (const [host, layer] of Array.from(this.localLayers.entries())) {
+            if (layer && layer.parentNode) {
+                layer.parentNode.removeChild(layer);
+            }
+            if (host) {
+                host.classList.remove(HOST_CLASS);
+            }
+        }
+        this.localLayers.clear();
+    }
+
+    _pruneUnusedLocalLayers() {
+        for (const [host, layer] of Array.from(this.localLayers.entries())) {
+            if (!host || !host.isConnected || !layer || layer.childElementCount === 0) {
+                if (layer && layer.parentNode) {
+                    layer.parentNode.removeChild(layer);
+                }
+                if (host) {
+                    host.classList.remove(HOST_CLASS);
+                }
+                this.localLayers.delete(host);
+            }
+        }
+    }
+
+    _handleViewportChange(event) {
+        if (this.disposed) {
+            return;
+        }
+        // Local scroll-locked overlays move natively on the GPU compositor with .protyle-content.
+        // Skip redundant JS reposition passes when scrolling a pure local .protyle-content host.
+        if (event && event.type === "scroll" && event.target instanceof Element && this.localLayers.has(event.target)) {
+            let needsSync = false;
+            for (const [block, state] of this.states) {
+                if (!state.previewEl || state.editing) {
+                    continue;
+                }
+                if (!state.previewEl.classList.contains("shiki-preview--local")) {
+                    needsSync = true;
+                    break;
+                }
+                if (event.target.contains(block) && state.hasInnerClip) {
+                    needsSync = true;
+                    break;
+                }
+            }
+            if (!needsSync) {
+                return;
+            }
+        }
+        this._scheduleOverlaySync();
+    }
+
     _setupResizeObserver() {
         if (typeof ResizeObserver !== "function") {
             return;
@@ -1398,6 +1495,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
 
     _syncAllOverlays() {
         this.clipCache = new Map();
+        this.hostRectCache = new Map();
         const plans = [];
         try {
             // Pass 1 (READ ONLY): gather all layout metrics without interleaving DOM writes.
@@ -1409,17 +1507,40 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             }
         } finally {
             this.clipCache = null;
+            this.hostRectCache = null;
         }
-        // Pass 2 (WRITE ONLY): apply only changed styles using GPU-composited transform.
+        // Pass 2 (WRITE ONLY): apply only changed styles.
         for (let i = 0; i < plans.length; i++) {
             this._applyOverlayPlan(plans[i]);
         }
     }
 
+    _getInnerClipAncestors(block, host) {
+        const cached = this.clipAncestors && this.clipAncestors.get(block);
+        if (cached && cached.host === host && cached.list.every((item) => item.el.isConnected)) {
+            return cached.list;
+        }
+        const list = [];
+        let el = block.parentElement;
+        while (el && el !== host && el !== document.body && el !== document.documentElement) {
+            const style = window.getComputedStyle(el);
+            const clipsX = ["hidden", "clip", "auto", "scroll", "overlay"].includes(style.overflowX);
+            const clipsY = ["hidden", "clip", "auto", "scroll", "overlay"].includes(style.overflowY);
+            if (clipsX || clipsY) {
+                list.push({el, clipsX, clipsY});
+            }
+            el = el.parentElement;
+        }
+        if (this.clipAncestors) {
+            this.clipAncestors.set(block, {host, list});
+        }
+        return list;
+    }
+
     _getClipAncestors(block, protyle) {
         const key = protyle || block;
         const cached = this.clipAncestors && this.clipAncestors.get(key);
-        if (cached && cached.every((item) => item.el.isConnected)) {
+        if (cached && Array.isArray(cached) && cached.every((item) => item.el.isConnected)) {
             return cached;
         }
         const list = [];
@@ -1517,31 +1638,95 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
         const maxHeight = this._isMaxHeightBlock(block);
         const padTop = maxHeight ? 0 : (state.padTop || 0);
-        const top = rect.top + padTop;
+        const viewTop = rect.top + padTop;
         const height = rect.height - padTop;
         if (height <= 1) {
             return {state, preview, visible: false};
         }
-        const left = rect.left;
+        const viewLeft = rect.left;
         const width = rect.width;
-        const right = left + width;
-        const bottom = top + height;
+
+        const host = this._getScrollHost(block);
+        if (host) {
+            let hostMetrics = this.hostRectCache ? this.hostRectCache.get(host) : null;
+            if (!hostMetrics) {
+                const hr = host.getBoundingClientRect();
+                hostMetrics = {
+                    left: hr.left,
+                    top: hr.top,
+                    scrollLeft: host.scrollLeft,
+                    scrollTop: host.scrollTop,
+                    clientLeft: host.clientLeft || 0,
+                    clientTop: host.clientTop || 0,
+                };
+                if (this.hostRectCache) {
+                    this.hostRectCache.set(host, hostMetrics);
+                }
+            }
+            const left = viewLeft - hostMetrics.left + hostMetrics.scrollLeft - hostMetrics.clientLeft;
+            const top = viewTop - hostMetrics.top + hostMetrics.scrollTop - hostMetrics.clientTop;
+
+            // Check only intermediate clipping containers strictly inside host (host clips natively).
+            const innerClips = this._getInnerClipAncestors(block, host);
+            state.hasInnerClip = innerClips.length > 0;
+            let clipPath = "";
+            if (innerClips.length > 0) {
+                let cTop = -Infinity;
+                let cLeft = -Infinity;
+                let cBottom = Infinity;
+                let cRight = Infinity;
+                for (let i = 0; i < innerClips.length; i++) {
+                    const item = innerClips[i];
+                    const cr = item.el.getBoundingClientRect();
+                    if (item.clipsY) {
+                        cTop = Math.max(cTop, cr.top);
+                        cBottom = Math.min(cBottom, cr.bottom);
+                    }
+                    if (item.clipsX) {
+                        cLeft = Math.max(cLeft, cr.left);
+                        cRight = Math.min(cRight, cr.right);
+                    }
+                }
+                const viewRight = viewLeft + width;
+                const viewBottom = viewTop + height;
+                const visibleTop = Math.max(viewTop, cTop);
+                const visibleLeft = Math.max(viewLeft, cLeft);
+                const visibleBottom = Math.min(viewBottom, cBottom);
+                const visibleRight = Math.min(viewRight, cRight);
+                if (visibleBottom - visibleTop <= 1 || visibleRight - visibleLeft <= 1) {
+                    return {state, preview, host, local: true, visible: false};
+                }
+                const insetTop = Math.max(0, visibleTop - viewTop);
+                const insetBottom = Math.max(0, viewBottom - visibleBottom);
+                const insetLeft = Math.max(0, visibleLeft - viewLeft);
+                const insetRight = Math.max(0, viewRight - visibleRight);
+                if (insetTop > 0 || insetBottom > 0 || insetLeft > 0 || insetRight > 0) {
+                    clipPath = `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px)`;
+                }
+            }
+            return {state, preview, host, local: true, visible: true, left, top, width, height, clipPath, maxHeight};
+        }
+
+        // Fixed fallback for blocks rendered outside .protyle-content.
+        state.hasInnerClip = false;
+        const right = viewLeft + width;
+        const bottom = viewTop + height;
         const clipRect = this._getEditorClipRect(block);
-        const visibleTop = Math.max(top, clipRect.top);
-        const visibleLeft = Math.max(left, clipRect.left);
+        const visibleTop = Math.max(viewTop, clipRect.top);
+        const visibleLeft = Math.max(viewLeft, clipRect.left);
         const visibleBottom = Math.min(bottom, clipRect.bottom);
         const visibleRight = Math.min(right, clipRect.right);
         if (visibleBottom - visibleTop <= 1 || visibleRight - visibleLeft <= 1) {
-            return {state, preview, visible: false};
+            return {state, preview, local: false, visible: false};
         }
-        const insetTop = Math.max(0, visibleTop - top);
+        const insetTop = Math.max(0, visibleTop - viewTop);
         const insetBottom = Math.max(0, bottom - visibleBottom);
-        const insetLeft = Math.max(0, visibleLeft - left);
+        const insetLeft = Math.max(0, visibleLeft - viewLeft);
         const insetRight = Math.max(0, right - visibleRight);
         const clipPath = (insetTop > 0 || insetBottom > 0 || insetLeft > 0 || insetRight > 0)
             ? `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px)`
             : "";
-        return {state, preview, visible: true, left, top, width, height, clipPath, maxHeight};
+        return {state, preview, local: false, visible: true, left: viewLeft, top: viewTop, width, height, clipPath, maxHeight};
     }
 
     _applyOverlayPlan(plan) {
@@ -1557,21 +1742,47 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             }
             return;
         }
-        if (preview.parentNode !== this.layer) {
-            this._ensureLayer().appendChild(preview);
+        if (plan.local && plan.host) {
+            const localLayer = this._ensureLocalLayer(plan.host);
+            if (preview.parentNode !== localLayer) {
+                localLayer.appendChild(preview);
+            }
+            if (!preview.classList.contains("shiki-preview--local")) {
+                preview.classList.add("shiki-preview--local");
+                preview.style.removeProperty("transform");
+            }
+        } else {
+            const globalLayer = this._ensureLayer();
+            if (preview.parentNode !== globalLayer) {
+                globalLayer.appendChild(preview);
+            }
+            if (preview.classList.contains("shiki-preview--local")) {
+                preview.classList.remove("shiki-preview--local");
+                preview.style.left = "0";
+                preview.style.top = "0";
+            }
         }
-        const transform = `translate3d(${plan.left}px, ${plan.top}px, 0)`;
         const maxHeightAttr = plan.maxHeight ? "true" : "false";
         if (!prev || prev.maxHeightAttr !== maxHeightAttr) {
             preview.setAttribute("data-max-height", maxHeightAttr);
         }
-        if (!prev || prev.transform !== transform) {
-            preview.style.transform = transform;
+        if (plan.local) {
+            if (!prev || !prev.local || Math.abs(prev.left - plan.left) > 0.25) {
+                preview.style.left = `${plan.left}px`;
+            }
+            if (!prev || !prev.local || Math.abs(prev.top - plan.top) > 0.25) {
+                preview.style.top = `${plan.top}px`;
+            }
+        } else {
+            const transform = `translate3d(${plan.left}px, ${plan.top}px, 0)`;
+            if (!prev || prev.local || prev.transform !== transform) {
+                preview.style.transform = transform;
+            }
         }
-        if (!prev || prev.width !== plan.width) {
+        if (!prev || Math.abs(prev.width - plan.width) > 0.25) {
             preview.style.width = `${plan.width}px`;
         }
-        if (!prev || prev.height !== plan.height) {
+        if (!prev || Math.abs(prev.height - plan.height) > 0.25) {
             preview.style.height = `${plan.height}px`;
         }
         if (!prev || prev.clipPath !== plan.clipPath) {
@@ -1586,7 +1797,10 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
         state.lastGeom = {
             visible: true,
-            transform,
+            local: !!plan.local,
+            left: plan.left,
+            top: plan.top,
+            transform: plan.local ? "" : `translate3d(${plan.left}px, ${plan.top}px, 0)`,
             width: plan.width,
             height: plan.height,
             clipPath: plan.clipPath,
@@ -1606,6 +1820,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             state.key = "";
             state.needsRender = false;
         }
+        this._clearAllLocalLayers();
     }
 
     _refreshPreviews() {
@@ -2206,7 +2421,11 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         state.lineCount = built.lineCount || 0;
         state.foldRanges = built.foldRanges || new Map();
 
-        const layer = this._ensureLayer();
+        const host = this._getScrollHost(block);
+        const layer = host ? this._ensureLocalLayer(host) : this._ensureLayer();
+        if (host) {
+            preview.classList.add("shiki-preview--local");
+        }
         layer.appendChild(preview);
         this._setGlobalThemeVars(built.vars);
         const infoForMetrics = this._getBlockInfo(block);
@@ -2259,7 +2478,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
 
         preview.addEventListener("click", (event) => this._onPreviewClick(block, event));
-        preview.addEventListener("wheel", (event) => this._onPreviewWheel(block, event), {passive: false});
+        if (!host) {
+            preview.addEventListener("wheel", (event) => this._onPreviewWheel(block, event), {passive: false});
+        }
         preview.addEventListener("mouseenter", () => {
             if (!this.disposed) {
                 block.classList.add(HOVER_CLASS);
