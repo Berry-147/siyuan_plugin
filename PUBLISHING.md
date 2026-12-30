@@ -9,10 +9,11 @@
 - `v0.2.0`：新增 Antigravity 高区分配色规则（含明/暗双主题），保留原版配色并支持随心切换（设置页、顶部栏、代码块悬停工具栏、命令面板）；新增整块折叠/展开与函数/类/块级局部折叠
 - `v0.2.1`：修复折叠代码块底部「展开全部代码」按钮悬停时背景半透明导致底层代码与文字重叠的问题；优化滚轮滚动与浮层定位性能（批处理读写、缓存裁剪祖先、GPU `translate3d` 位移、平滑滚轮插值），消除向下滚动卡顿感
 - `v0.2.2`：新增粘贴富文本代码块清洗功能（可在设置中开关，默认开启），修复从 Antigravity 等 AI 聊天界面复制内容粘贴到思源时，嵌套 `<pre><div class="md-code-surface">` 被思源解析成原始 HTML 标签乱码的问题
+- `v0.2.3`：新增自定义插件图标 `icon.png`（代码高亮色块 + 折叠箭头 + 主题星芒设计，适配明暗双主题界面）
 
 ## 打包与发布流程
 
-1. 确保仓库根目录包含完整发布文件：`plugin.json`、`index.js`、`index.css`、`README.md`、`PUBLISHING.md`、`LICENSE`、`i18n/`、`vendor/`（且文本文件使用 LF 换行）。
+1. 确保仓库根目录包含完整发布文件：`plugin.json`、`icon.png`、`index.js`、`index.css`、`README.md`、`PUBLISHING.md`、`LICENSE`、`i18n/`、`vendor/`（且文本文件使用 LF 换行）。
 2. 将上述文件打包为 `package.zip`（ZIP 根目录直接包含 `plugin.json`、`index.js`、`README.md`、`vendor/` 等，不能多套一层文件夹）。
 3. 推送源码到 `main` 分支后，创建对应版本的 **Latest Release**（如 `v0.2.0`），勾选 `Set as the latest release`，上传附件并命名为 `package.zip`。
 4. 不需要重新提集市 PR：插件已在 `siyuan-note/bazaar` 列表中，发布新的 Latest Release 后由 Stage 自动更新索引（一般每小时一次）。
