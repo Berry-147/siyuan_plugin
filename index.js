@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     themePreset: DEFAULT_THEME_PRESET,
     foldEnabled: true,
     autoFoldLines: DEFAULT_AUTO_FOLD_LINES,
+    fixPastedCodeBlocks: true,
 });
 const BLOCK_CLASS = "shiki-preview-block";
 const HOVER_CLASS = "shiki-preview-hover";
@@ -102,6 +103,154 @@ const getDirectChild = (parent, className) => {
         }
     }
     return null;
+};
+
+const PASTE_LANG_IGNORE = new Set([
+    "copy", "copied", "run", "wrap", "expand", "collapse", "fold",
+    "code", "text", "plaintext", "复制", "已复制", "运行", "折叠", "展开", "新版", "原版",
+]);
+
+const extractRichCodeLanguage = (container) => {
+    if (!container) {
+        return "";
+    }
+    const attrLang = container.getAttribute("data-language") || container.getAttribute("data-lang");
+    if (attrLang && /^[a-zA-Z0-9_+#.-]{1,24}$/.test(attrLang.trim())) {
+        return attrLang.trim().toLowerCase();
+    }
+    const codeWithClass = container.querySelector('code[class*="language-"], code[class*="lang-"]');
+    if (codeWithClass) {
+        const match = /\b(?:language|lang)-([a-zA-Z0-9_+#.-]{1,24})\b/i.exec(codeWithClass.className || "");
+        if (match) {
+            return match[1].toLowerCase();
+        }
+    }
+    // Check header bar above the code body (e.g. Antigravity .md-code-surface > .min-h-7 > .font-sans).
+    const bodyEl = container.querySelector(".code-block, .code-line, code");
+    const candidates = container.querySelectorAll("div, span, p");
+    for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        if (bodyEl && (el === bodyEl || bodyEl.contains(el) || el.contains(bodyEl))) {
+            continue;
+        }
+        if (el.closest(".code-block, .code-line, .line-content, button")) {
+            continue;
+        }
+        if (el.children.length > 0) {
+            continue;
+        }
+        const text = String(el.textContent || "").trim();
+        if (!text || text.length > 24) {
+            continue;
+        }
+        const lower = text.toLowerCase();
+        if (PASTE_LANG_IGNORE.has(lower)) {
+            continue;
+        }
+        if (/^[a-zA-Z][a-zA-Z0-9_+#.-]{0,23}$/.test(text)) {
+            return lower;
+        }
+    }
+    return "";
+};
+
+const extractRichCodeText = (container) => {
+    const lineEls = container.querySelectorAll(".code-line");
+    if (lineEls.length > 0) {
+        const lines = [];
+        for (let i = 0; i < lineEls.length; i++) {
+            const lineEl = lineEls[i];
+            const contentEl = lineEl.querySelector(".line-content");
+            let text;
+            if (contentEl) {
+                text = contentEl.textContent || "";
+            } else {
+                const clone = lineEl.cloneNode(true);
+                clone.querySelectorAll(".line-number, .shiki-line-no, .shiki-fold-gutter, button").forEach((n) => n.remove());
+                text = clone.textContent || "";
+            }
+            lines.push(text.replace(/\r?\n$/, ""));
+        }
+        return lines.join("\n");
+    }
+    const codeEl = container.querySelector("code");
+    if (codeEl) {
+        return normalizeCode(codeEl.textContent || "");
+    }
+    const blockEl = container.querySelector(".code-block");
+    if (blockEl) {
+        return normalizeCode(blockEl.textContent || "");
+    }
+    return null;
+};
+
+const sanitizePastedCodeBlockHtml = (html) => {
+    if (typeof html !== "string" || !html) {
+        return null;
+    }
+    if (!/(?:md-code-surface|code-line|line-content)/i.test(html)) {
+        return null;
+    }
+    if (typeof DOMParser !== "function") {
+        return null;
+    }
+    let doc;
+    try {
+        doc = new DOMParser().parseFromString(html, "text/html");
+    } catch (error) {
+        return null;
+    }
+    if (!doc || !doc.body) {
+        return null;
+    }
+    const targets = [];
+    const seen = new Set();
+    const candidates = doc.body.querySelectorAll("pre, .md-code-surface");
+    for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        if (el.tagName === "PRE") {
+            if (!el.querySelector(".md-code-surface, .code-line, .line-content")) {
+                continue;
+            }
+            targets.push(el);
+            seen.add(el);
+        } else {
+            const parentPre = el.closest("pre");
+            if (parentPre && seen.has(parentPre)) {
+                continue;
+            }
+            if (!el.querySelector(".code-line, .line-content, .code-block, code")) {
+                continue;
+            }
+            targets.push(el);
+            seen.add(el);
+        }
+    }
+    if (targets.length === 0) {
+        return null;
+    }
+    let changed = false;
+    for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        if (!target.parentNode) {
+            continue;
+        }
+        const codeText = extractRichCodeText(target);
+        if (codeText === null) {
+            continue;
+        }
+        const lang = extractRichCodeLanguage(target);
+        const pre = doc.createElement("pre");
+        const code = doc.createElement("code");
+        if (lang) {
+            code.className = `language-${lang}`;
+        }
+        code.textContent = codeText.endsWith("\n") ? codeText : `${codeText}\n`;
+        pre.appendChild(code);
+        target.parentNode.replaceChild(pre, target);
+        changed = true;
+    }
+    return changed ? doc.body.innerHTML : null;
 };
 
 const normalizeThemePreset = (value) => (
@@ -423,6 +572,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
                 if (data.autoFoldLines !== undefined) {
                     this.settings.autoFoldLines = normalizeAutoFoldLines(data.autoFoldLines);
                 }
+                if (typeof data.fixPastedCodeBlocks === "boolean") {
+                    this.settings.fixPastedCodeBlocks = data.fixPastedCodeBlocks;
+                }
             }
         } catch (error) {
             console.warn(`[${this.name}] load settings failed`, error);
@@ -436,6 +588,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             themePreset: normalizeThemePreset(this.settings.themePreset),
             foldEnabled: !!this.settings.foldEnabled,
             autoFoldLines: normalizeAutoFoldLines(this.settings.autoFoldLines),
+            fixPastedCodeBlocks: !!this.settings.fixPastedCodeBlocks,
         };
         Promise.resolve(this.saveData(SETTINGS_FILE, data)).catch((error) => {
             console.error(`[${this.name}] save settings failed`, error);
@@ -685,6 +838,18 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
                 actionElement: autoFoldInput,
             });
 
+            this.setting.addItem({
+                title: this.i18n.fixPastedCodeBlocks || "Fix pasted rich-HTML code blocks",
+                description: this.i18n.fixPastedCodeBlocksDesc || "",
+                actionElement: this._createCheckbox(this.settings.fixPastedCodeBlocks, (checked) => {
+                    if (this.disposed || this.settings.fixPastedCodeBlocks === checked) {
+                        return;
+                    }
+                    this.settings.fixPastedCodeBlocks = checked;
+                    this._saveSettings();
+                }),
+            });
+
             const reloadButton = document.createElement("button");
             reloadButton.type = "button";
             reloadButton.className = "b3-button b3-button--outline shiki-preview-settings__reload";
@@ -840,16 +1005,41 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         }
         const onLoaded = (event) => this._onProtyleLoaded(event && event.detail && event.detail.protyle);
         const onDestroyed = (event) => this._onProtyleDestroyed(event && event.detail && event.detail.protyle);
+        const onPaste = (event) => this._onPaste(event);
         this.eventHandlers = {
             "loaded-protyle-static": onLoaded,
             "loaded-protyle-dynamic": onLoaded,
             "switch-protyle": onLoaded,
             "switch-protyle-mode": onLoaded,
             "destroy-protyle": onDestroyed,
+            "paste": onPaste,
         };
         for (const [type, handler] of Object.entries(this.eventHandlers)) {
             this.eventBus.on(type, handler);
         }
+    }
+
+    _onPaste(event) {
+        if (this.disposed || !this.settings.fixPastedCodeBlocks || !event || event.defaultPrevented) {
+            return;
+        }
+        const detail = event.detail;
+        if (!detail || typeof detail.resolve !== "function" || typeof detail.textHTML !== "string" || !detail.textHTML) {
+            return;
+        }
+        const cleanedHTML = sanitizePastedCodeBlockHtml(detail.textHTML);
+        if (!cleanedHTML || cleanedHTML === detail.textHTML) {
+            return;
+        }
+        event.preventDefault();
+        const payload = {
+            textHTML: cleanedHTML,
+            textPlain: typeof detail.textPlain === "string" ? detail.textPlain : "",
+        };
+        if (detail.files !== undefined) {
+            payload.files = detail.files;
+        }
+        detail.resolve(payload);
     }
 
     _unbindEvents() {

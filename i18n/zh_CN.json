@@ -16,6 +16,8 @@
   "enableFoldDesc": "支持整块折叠/展开长代码块，并在代码行左侧显示函数/类/块级折叠箭头（仅影响显示层，不修改笔记内容）。",
   "autoFoldLines": "自动折叠阈值（行数）",
   "autoFoldLinesDesc": "代码块超过指定行数时默认折叠；填 0 表示不自动折叠，仅手动点击折叠。",
+  "fixPastedCodeBlocks": "修复粘贴的富文本代码块",
+  "fixPastedCodeBlocksDesc": "从 Antigravity 等 AI 聊天界面复制内容粘贴到思源时，自动把嵌套 div 的代码块 HTML 还原为标准代码块，避免粘贴成原始 HTML 标签乱码。",
   "foldButton": "折叠",
   "expandButton": "展开",
   "foldBarExpand": "展开全部代码（共 ${total} 行，已折叠 ${hidden} 行）",
