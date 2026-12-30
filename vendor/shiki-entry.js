@@ -1,7 +1,9 @@
 import {createHighlighterCore} from "./core.js";
 import {createOnigurumaEngine} from "./engine.js";
-import lightTheme from "./themes/github-light-default.js";
-import darkTheme from "./themes/dark-plus.js";
+import githubLightDefault from "./themes/github-light-default.js";
+import darkPlus from "./themes/dark-plus.js";
+import antigravityLight from "./themes/antigravity-light.js";
+import antigravityDark from "./themes/antigravity-dark.js";
 
 import python from "./langs/python.js";
 import javascript from "./langs/javascript.js";
@@ -91,13 +93,25 @@ for (const item of entries) {
     }
 }
 
+const customThemes = Object.freeze({
+    "antigravity-light": antigravityLight,
+    "antigravity-dark": antigravityDark,
+});
+
+const bundledThemeNames = new Set([
+    "github-light-default",
+    "dark-plus",
+    "antigravity-light",
+    "antigravity-dark",
+]);
+
 let highlighterPromise = null;
 
 function getHighlighter() {
     if (!highlighterPromise) {
         const wasmUrl = new URL("./onig.wasm", import.meta.url).href;
         highlighterPromise = createHighlighterCore({
-            themes: [lightTheme, darkTheme],
+            themes: [githubLightDefault, darkPlus, antigravityLight, antigravityDark],
             langs: entries.map((item) => item.grammar),
             engine: createOnigurumaEngine(fetch(wasmUrl).then((response) => {
                 if (!response.ok) {
@@ -113,13 +127,27 @@ function getHighlighter() {
     return highlighterPromise;
 }
 
+function resolveThemeName(themeInput, fallback) {
+    if (typeof themeInput === "string" && bundledThemeNames.has(themeInput)) {
+        return themeInput;
+    }
+    if (themeInput && typeof themeInput === "object" && typeof themeInput.name === "string" &&
+        bundledThemeNames.has(themeInput.name)) {
+        return themeInput.name;
+    }
+    return fallback;
+}
+
 export async function codeToHtml(code, options = {}) {
     const highlighter = await getHighlighter();
+    const requested = options.themes || {};
+    const light = resolveThemeName(requested.light, "antigravity-light");
+    const dark = resolveThemeName(requested.dark, "antigravity-dark");
     return highlighter.codeToHtml(code, {
         lang: options.lang,
-        themes: {light: "github-light-default", dark: "dark-plus"},
+        themes: {light, dark},
         defaultColor: options.defaultColor || "light",
     });
 }
 
-export {bundledLanguagesInfo, bundledLanguages};
+export {bundledLanguagesInfo, bundledLanguages, customThemes};

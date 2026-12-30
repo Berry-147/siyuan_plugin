@@ -8,11 +8,23 @@
 }
 
 .code-block.shiki-preview-block {
-  background-color: var(--shiki-preview-light-bg, #f3f4f6) !important;
+  background-color: var(--shiki-preview-light-bg, #f6f7f9) !important;
 }
 
 html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
-  background-color: var(--shiki-preview-dark-bg, #1e1e1e) !important;
+  background-color: var(--shiki-preview-dark-bg, #1b1e23) !important;
+}
+
+/* Temporary visual collapse on the native code block container; removed on edit/disable/unload. */
+.code-block.shiki-preview-block.shiki-preview-collapsed > .hljs {
+  max-height: var(--shiki-collapsed-height, 260px) !important;
+  overflow: hidden !important;
+}
+
+.code-block.shiki-preview-block.shiki-preview-inner-folded > .hljs {
+  height: var(--shiki-inner-fold-height, auto) !important;
+  max-height: var(--shiki-inner-fold-height, none) !important;
+  overflow: hidden !important;
 }
 
 /* Hide native code content without changing its box metrics; the overlay sits exactly above it. */
@@ -29,7 +41,7 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
   padding: 0 1em 1.6em;
   border-radius: 0 0 var(--b3-border-radius) var(--b3-border-radius);
   color: var(--shiki-light-fg, #1f2328);
-  background-color: var(--shiki-light-bg, #f3f4f6);
+  background-color: var(--shiki-light-bg, #f6f7f9);
   font-family: var(--b3-font-family-editor-code, var(--b3-font-family-code));
   font-size: 85%;
   font-weight: var(--b3-font-weight-editor-code, 400);
@@ -51,9 +63,13 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block {
   overflow-y: auto;
 }
 
+.shiki-preview[data-collapsed="true"] {
+  overflow: hidden !important;
+}
+
 html[data-shiki-preview-theme="dark"] .shiki-preview {
-  color: var(--shiki-dark-fg, #d4d4d4);
-  background-color: var(--shiki-dark-bg, #1e1e1e);
+  color: var(--shiki-dark-fg, #e2e6ec);
+  background-color: var(--shiki-dark-bg, #1b1e23);
 }
 
 /* Tokens carry --shiki-light and --shiki-dark inline variables from Shiki's dual-theme output. */
@@ -68,6 +84,74 @@ html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-code span {
 .shiki-preview:focus-visible {
   outline: 2px solid var(--b3-theme-primary);
   outline-offset: -2px;
+}
+
+/* Compact top-right hover toolbar for quick theme switching and block folding. */
+.shiki-toolbar-anchor {
+  position: sticky;
+  top: 0;
+  left: 0;
+  height: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.shiki-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin: 4px 2px 0 0;
+  padding: 0 2px;
+  opacity: 0;
+  transition: opacity .15s ease;
+  pointer-events: auto;
+}
+
+.shiki-preview:hover .shiki-toolbar,
+.shiki-preview:focus-within .shiki-toolbar,
+.shiki-preview[data-collapsed="true"] .shiki-toolbar {
+  opacity: 1;
+}
+
+.shiki-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid rgba(0, 0, 0, .12);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .86);
+  color: rgba(31, 35, 40, .82);
+  font-family: var(--b3-font-family, sans-serif);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+
+.shiki-tool-btn:hover {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, .24);
+  color: #1f2328;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-tool-btn {
+  border-color: rgba(255, 255, 255, .16);
+  background: rgba(38, 42, 50, .86);
+  color: rgba(226, 230, 236, .86);
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-tool-btn:hover {
+  background: rgba(52, 58, 68, .96);
+  border-color: rgba(255, 255, 255, .28);
+  color: #ffffff;
 }
 
 .shiki-preview .shiki-code {
@@ -85,12 +169,16 @@ html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-code span {
   line-height: inherit;
 }
 
+.shiki-preview .shiki-line[data-folded-hidden="true"] {
+  display: none !important;
+}
+
 .shiki-preview .shiki-line-no {
   flex: 0 0 auto;
   box-sizing: border-box;
   min-width: 2.75em;
-  padding-right: .8em;
-  color: rgba(0, 0, 0, .56);
+  padding-right: .6em;
+  color: rgba(0, 0, 0, .52);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -100,18 +188,105 @@ html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-code span {
 }
 
 html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-no {
-  color: rgba(255, 255, 255, .5);
+  color: rgba(255, 255, 255, .48);
 }
 
 html[data-shiki-preview-lines="false"] .shiki-preview .shiki-line-no {
   display: none;
 }
 
+/* Inner structure fold chevron gutter (like Antigravity / VS Code). */
+.shiki-preview .shiki-fold-gutter {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 1.3em;
+  height: 1.625em;
+  height: 1lh;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html[data-shiki-preview-fold="false"] .shiki-preview .shiki-fold-gutter {
+  display: none;
+}
+
+.shiki-preview .shiki-fold-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 1.25em;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: rgba(0, 0, 0, .44);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: .6;
+  transition: opacity .12s ease, background-color .12s ease, color .12s ease;
+}
+
+.shiki-preview:hover .shiki-fold-chevron,
+.shiki-preview .shiki-fold-chevron[data-folded="true"] {
+  opacity: 1;
+}
+
+.shiki-preview .shiki-fold-chevron:hover {
+  background: rgba(0, 0, 0, .08);
+  color: rgba(0, 0, 0, .82);
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-fold-chevron {
+  color: rgba(255, 255, 255, .46);
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-fold-chevron:hover {
+  background: rgba(255, 255, 255, .12);
+  color: rgba(255, 255, 255, .92);
+}
+
+.shiki-preview .shiki-fold-placeholder {
+  display: inline-flex;
+  align-items: center;
+  margin-left: .5em;
+  padding: 0 .45em;
+  border: 1px solid rgba(14, 110, 140, .26);
+  border-radius: 3px;
+  background: rgba(14, 110, 140, .08);
+  color: #0e6e8c;
+  font-family: var(--b3-font-family, sans-serif);
+  font-size: .82em;
+  line-height: 1.35;
+  vertical-align: baseline;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.shiki-preview .shiki-fold-placeholder:hover {
+  background: rgba(14, 110, 140, .16);
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-fold-placeholder {
+  border-color: rgba(79, 195, 220, .32);
+  background: rgba(79, 195, 220, .14);
+  color: #4fc3dc;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-fold-placeholder:hover {
+  background: rgba(79, 195, 220, .24);
+}
+
 .shiki-preview .shiki-line-code {
   flex: 1 1 auto;
   min-width: 0;
-  padding-left: .85em;
-  border-left: 1px solid rgba(0, 0, 0, .1);
+  padding-left: .75em;
+  border-left: 1px solid rgba(0, 0, 0, .09);
   white-space: pre;
   word-break: normal;
   overflow-wrap: normal;
@@ -122,7 +297,7 @@ html[data-shiki-preview-theme="dark"] .shiki-preview .shiki-line-code {
   border-left-color: rgba(255, 255, 255, .12);
 }
 
-html[data-shiki-preview-lines="false"] .shiki-preview .shiki-line-code {
+html[data-shiki-preview-lines="false"][data-shiki-preview-fold="false"] .shiki-preview .shiki-line-code {
   padding-left: 0;
   border-left: 0;
 }
@@ -146,14 +321,75 @@ html[data-shiki-preview-lines="false"] .shiki-preview .shiki-line-code {
   font-variant-ligatures: none;
 }
 
-/* Keep the native language label readable against the VS Code background. */
+/* Bottom expand bar shown when a whole code block is collapsed. */
+.shiki-fold-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  pointer-events: auto;
+}
+
+.shiki-fold-fade {
+  height: 26px;
+  background: linear-gradient(to bottom, transparent, var(--shiki-light-bg, #f6f7f9));
+  pointer-events: none;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-fold-fade {
+  background: linear-gradient(to bottom, transparent, var(--shiki-dark-bg, #1b1e23));
+}
+
+.shiki-fold-bar-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-top: 1px solid rgba(0, 0, 0, .08);
+  border-radius: 0 0 var(--b3-border-radius) var(--b3-border-radius);
+  background: var(--shiki-light-bg, #f6f7f9);
+  color: #0e6e8c;
+  font-family: var(--b3-font-family, sans-serif);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color .12s ease, color .12s ease;
+}
+
+.shiki-fold-bar-btn:hover {
+  background: rgba(14, 110, 140, .09);
+  color: #095269;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-fold-bar-btn {
+  border-top-color: rgba(255, 255, 255, .1);
+  background: var(--shiki-dark-bg, #1b1e23);
+  color: #4fc3dc;
+}
+
+html[data-shiki-preview-theme="dark"] .shiki-fold-bar-btn:hover {
+  background: rgba(79, 195, 220, .12);
+  color: #79d8ec;
+}
+
+/* Keep the native language label readable against the code block background. */
 .code-block.shiki-preview-block > .protyle-action .protyle-action__language {
   color: var(--shiki-preview-light-fg, #1f2328) !important;
   opacity: .66;
 }
 
 html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block > .protyle-action .protyle-action__language {
-  color: var(--shiki-preview-dark-fg, #d4d4d4) !important;
+  color: var(--shiki-preview-dark-fg, #e2e6ec) !important;
   opacity: .72;
 }
 
@@ -180,4 +416,12 @@ html[data-shiki-preview-theme="dark"] .code-block.shiki-preview-block > .protyle
 
 .shiki-preview-settings__reload {
   cursor: pointer;
+}
+
+.shiki-preview-settings__select {
+  min-width: 220px;
+}
+
+.shiki-preview-settings__number {
+  width: 92px;
 }
