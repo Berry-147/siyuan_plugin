@@ -16,6 +16,8 @@
   "enableFoldDesc": "Supports collapsing long code blocks and folding functions/classes/blocks from the gutter (display-only; never modifies note content).",
   "autoFoldLines": "Auto-fold threshold (lines)",
   "autoFoldLinesDesc": "Automatically collapse code blocks longer than this line count; set 0 for manual folding only.",
+  "autoDetectLang": "Auto-detect language when unspecified",
+  "autoDetectLangDesc": "Automatically detects common languages (Python, Bash, C/C++, XML, HTML, YAML, JSON, CMake, SQL, etc.) offline when a code block has no language label; blocks explicitly marked text/plaintext stay plain text.",
   "fixPastedCodeBlocks": "Fix pasted rich-HTML code blocks",
   "fixPastedCodeBlocksDesc": "Automatically converts nested-div code cards copied from AI chat apps (such as Antigravity) into standard <pre><code> blocks on paste so SiYuan renders real code blocks instead of raw HTML tags.",
   "foldButton": "Fold",

@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     foldEnabled: true,
     autoFoldLines: DEFAULT_AUTO_FOLD_LINES,
     fixPastedCodeBlocks: true,
+    autoDetectLang: true,
 });
 const BLOCK_CLASS = "shiki-preview-block";
 const HOVER_CLASS = "shiki-preview-hover";
@@ -255,6 +256,224 @@ const sanitizePastedCodeBlockHtml = (html) => {
     return changed ? doc.body.innerHTML : null;
 };
 
+const detectCodeLanguage = (code) => {
+    const text = String(code || "").trim();
+    if (!text || text.length < 4) {
+        return "";
+    }
+    const lines = text.split("\n");
+    const firstLine = lines[0].trim();
+
+    // 1. Shebang detection (highest confidence)
+    if (firstLine.startsWith("#!")) {
+        if (/\bpython[23]?\b/i.test(firstLine)) return "python";
+        if (/\b(ba|z|da|a|k)?sh\b/i.test(firstLine)) return "shellscript";
+        if (/\b(node|deno|bun)\b/i.test(firstLine)) return "javascript";
+        if (/\bruby\b/i.test(firstLine)) return "ruby";
+        if (/\bphp\b/i.test(firstLine)) return "php";
+        if (/\bpwsh\b/i.test(firstLine)) return "powershell";
+    }
+
+    // 2. Exact JSON structure detection
+    if ((text.startsWith("{") && text.endsWith("}")) || (text.startsWith("[") && text.endsWith("]"))) {
+        if (text.length <= 200000) {
+            try {
+                const parsed = JSON.parse(text);
+                if (parsed && typeof parsed === "object") {
+                    return "json";
+                }
+            } catch (error) {
+                // not valid JSON, fall through to heuristic scoring
+            }
+        }
+    }
+
+    // 3. Diff / Patch detection
+    if (/^diff --git\s/m.test(text) || (/^---\s+\S+/m.test(text) && /^\+\+\+\s+\S+/m.test(text) && /^@@\s+-\d+/m.test(text))) {
+        return "diff";
+    }
+
+    const scores = Object.create(null);
+    const add = (lang, pts) => {
+        scores[lang] = (scores[lang] || 0) + pts;
+    };
+
+    const countMatches = (re, cap) => {
+        const matches = text.match(re);
+        return matches ? Math.min(matches.length, cap) : 0;
+    };
+
+    // XML / HTML
+    if (/^<\?xml\b/i.test(text)) add("xml", 12);
+    if (/<!DOCTYPE\s+html\b/i.test(text)) add("html", 14);
+    if (/\bxmlns(?::[a-zA-Z0-9_-]+)?\s*=/i.test(text)) add("xml", 7);
+    const xmlTagHits = countMatches(/<(?:package|launch|robot|xacro:[a-zA-Z0-9_-]+|node|param|remap|arg|include|group|link|joint|gazebo|sensor|plugin|manifest|project|dependencies|dependency|configuration|property|buildtool_depend|depend|exec_depend|export|svg|path|rect|circle|defs)\b/g, 4);
+    if (xmlTagHits > 0) add("xml", xmlTagHits * 4);
+    const htmlTagHits = countMatches(/<(?:html|head|body|div|span|section|article|header|footer|main|nav|script|style|meta|h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|form|input|button|a\s+href=|img\s+src=)\b/gi, 4);
+    if (htmlTagHits > 0) add("html", htmlTagHits * 4);
+    const closeTags = countMatches(/<\/[a-zA-Z][a-zA-Z0-9_:-]*>/g, 4);
+    const selfCloseTags = countMatches(/<[a-zA-Z][a-zA-Z0-9_:-]*(?:\s+[^<>]*)?\/>/g, 4);
+    if (closeTags > 0 || selfCloseTags > 0) {
+        add("xml", Math.min(closeTags + selfCloseTags, 4) * 2);
+        if (htmlTagHits > 0) add("html", Math.min(closeTags, 3) * 2);
+    }
+
+    // Dockerfile
+    const dockerHits = countMatches(/^\s*(?:FROM|RUN|COPY|ADD|WORKDIR|ENV|ARG|EXPOSE|ENTRYPOINT|CMD|LABEL|USER|VOLUME)\s+/gm, 5);
+    if (/^\s*FROM\s+\S+/m.test(text) && dockerHits >= 2) {
+        add("docker", 10 + dockerHits);
+    }
+
+    // CMake
+    const cmakeHits = countMatches(/\b(?:cmake_minimum_required|find_package|add_executable|add_library|target_link_libraries|target_include_directories|ament_target_dependencies|ament_package|ament_auto_add_executable|set\s*\(\s*[A-Z_]+|install\s*\(\s*(?:TARGETS|DIRECTORY))\s*\(/gi, 4);
+    if (cmakeHits > 0) add("cmake", cmakeHits * 6);
+
+    // Makefile
+    if (/^\.PHONY\s*:/m.test(text)) add("make", 10);
+    if (/^[A-Za-z0-9_./-]+\s*:[^=]/m.test(text) && /^\t\S+/m.test(text)) add("make", 8);
+
+    // Python
+    const pyImport = countMatches(/^\s*(?:from\s+[\w.]+\s+import\s+\S+|import\s+[\w.]+(?:\s+as\s+\w+)?\s*$)/gm, 3);
+    if (pyImport > 0) add("python", pyImport * 4);
+    const pyDef = countMatches(/^\s*(?:async\s+)?def\s+[a-zA-Z_]\w*\s*\([^)]*\)\s*(?:->\s*[^:]+)?\s*:/gm, 3);
+    if (pyDef > 0) add("python", pyDef * 7);
+    const pyClass = countMatches(/^\s*class\s+[a-zA-Z_]\w*(?:\s*\([^)]*\))?\s*:/gm, 2);
+    if (pyClass > 0) add("python", pyClass * 7);
+    if (/if\s+__name__\s*==\s*['"]__main__['"]\s*:/.test(text)) add("python", 10);
+    const pySelf = countMatches(/\bself\.[a-zA-Z_]\w*/g, 4);
+    if (pySelf > 0) add("python", pySelf * 3);
+    const pyDeco = countMatches(/^\s*@[a-zA-Z_][\w.]*(?:\([^)]*\))?\s*$/gm, 2);
+    if (pyDeco > 0) add("python", pyDeco * 4);
+    const pyBlock = countMatches(/^\s*(?:if|elif|else|for|while|try|except|finally|with)\b[^;\n]*:\s*(?:#.*)?$/gm, 3);
+    if (pyBlock > 0) add("python", pyBlock * 3);
+    if (/"""[\s\S]*?"""|'''[\s\S]*?'''/.test(text)) add("python", 3);
+    if (/\b(?:None|True|False)\b/.test(text)) add("python", 2);
+    if (/\b(?:print|len|range|enumerate|isinstance|super)\s*\(/.test(text)) add("python", 2);
+    const semiLines = countMatches(/;\s*(?:\/\/.*)?$/gm, 5);
+    if (semiLines >= 2) add("python", -4);
+
+    // C / C++
+    const cInclude = countMatches(/^\s*#include\s*(?:<[^>]+>|"[^"]+")/gm, 3);
+    if (cInclude > 0) {
+        add("cpp", cInclude * 5);
+        add("c", cInclude * 5);
+    }
+    const cStdHeaders = countMatches(/^\s*#include\s*<(?:stdio|stdlib|stdint|stdbool|string|math|unistd|errno|fcntl|pthread|signal)\.h>/gm, 3);
+    if (cStdHeaders > 0) add("c", cStdHeaders * 4);
+    const cppHeaders = countMatches(/^\s*#include\s*(?:<(?:iostream|vector|string|memory|map|unordered_map|set|algorithm|functional|thread|mutex|chrono|optional|variant|sstream|fstream|rclcpp\/[^>\n]+)>|"[^"]+\.(?:hpp|hxx|hh)")/gm, 3);
+    if (cppHeaders > 0) add("cpp", cppHeaders * 5);
+    const cppStrong = countMatches(/\b(?:std::\w+|rclcpp::\w+|namespace\s+\w+|using\s+namespace\b|template\s*<|nullptr\b|constexpr\b|std::(?:vector|string|shared_ptr|unique_ptr|make_shared|cout|endl)|public:|private:|protected:|virtual\b|override\b)/g, 5);
+    if (cppStrong > 0) add("cpp", cppStrong * 6);
+    if (/\b(?:int|void|auto|bool|double|float|size_t)\s+\w+(?:::\w+)?\s*\([^)]*\)\s*(?:const\s*)?\{/.test(text)) {
+        add("cpp", 4);
+        add("c", 4);
+    }
+    if (/\b(?:printf|scanf|malloc|calloc|free|sizeof)\s*\(/.test(text)) {
+        add("c", 5);
+        add("cpp", 1);
+    }
+    if (/^\s*#(?:define|ifdef|ifndef|pragma\s+once)\b/m.test(text)) {
+        add("cpp", 4);
+        add("c", 4);
+    }
+    if (cppStrong > 0 || cppHeaders > 0) add("c", -5);
+
+    // Bash / Shell
+    const shellCmds = countMatches(/^\s*(?:\$\s+)?(?:ros2|colcon|rosdep|sudo|apt|apt-get|dpkg|pip3?|conda|uv|git|docker|docker-compose|kubectl|systemctl|service|chmod|chown|mkdir|rmdir|cd|ls|ll|cp|mv|rm|ln|cat|less|head|tail|grep|egrep|sed|awk|curl|wget|tar|unzip|zip|ssh|scp|rsync|export|unset|source|echo|printf|kill|pkill|killall|ps|top|htop|find|xargs|tee|which|whereis|env|nohup|bash|sh|zsh|npm|pnpm|yarn|npx|python3?|gcc|g\+\+|clang|make|cmake|ninja|ip|ifconfig|ping|ss|netstat|ufw|journalctl|lsusb|dmesg)\b(?:\s|$)/gm, 5);
+    if (shellCmds > 0) add("shellscript", shellCmds * 5);
+    if (/^\s*(?:export\s+[A-Za-z_]\w*=|source\s+\S+|\.\s+\S+\/setup\.(?:bash|sh|zsh))/m.test(text)) add("shellscript", 7);
+    if (/\$\{[A-Za-z_]\w*[^}]*\}|\$\([a-z][a-z0-9_-]*/.test(text)) add("shellscript", 4);
+    if (/\|\s*(?:grep|awk|sed|tee|head|tail|sort|uniq|wc|xargs|cut|tr)\b/.test(text)) add("shellscript", 5);
+    if (/2>&1|>>?\s*\/dev\/null/.test(text)) add("shellscript", 6);
+    if (/^\s*(?:if\s+\[|elif\s+\[|fi\s*$|done\s*$|esac\s*$)/m.test(text)) add("shellscript", 6);
+    if (/\s--[a-z][a-z0-9-]+/.test(text) && shellCmds > 0) add("shellscript", 3);
+    if (/(?:^|\s)~\/[\w./-]+/.test(text)) add("shellscript", 3);
+    if (pyDef > 0 || pyClass > 0 || cInclude > 0 || xmlTagHits > 0) add("shellscript", -6);
+
+    // PowerShell
+    const psCmdlet = countMatches(/\b(?:Get|Set|New|Remove|Invoke|Write|Test|Start|Stop|Select|Where|ForEach|Add|Clear|Copy|Move|Expand|Compress)-[A-Z][a-zA-Z]+\b/g, 4);
+    if (psCmdlet > 0) add("powershell", psCmdlet * 6);
+    if (/\$[A-Za-z_]\w*\s*=/.test(text) && /\s-(?:eq|ne|gt|lt|ge|le|match|like|and|or|not)\b/.test(text)) add("powershell", 6);
+
+    // SQL
+    const sqlStrong = countMatches(/\b(?:SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|VIEW|DATABASE)|ALTER\s+TABLE|DROP\s+TABLE)\b/gi, 3);
+    if (sqlStrong > 0) add("sql", sqlStrong * 7);
+    if (sqlStrong > 0 && /\b(?:WHERE|INNER\s+JOIN|LEFT\s+JOIN|GROUP\s+BY|ORDER\s+BY|LIMIT)\b/i.test(text)) add("sql", 4);
+
+    // CSS
+    if (/(?:^|\n)\s*(?:[.#]?[a-zA-Z][\w-]*|:[a-z-]+)\s*\{[^}]*?[a-z-]+\s*:\s*[^;{}]+;/m.test(text)) add("css", 7);
+    if (/@(?:media|keyframes|import|supports|layer)\b/.test(text)) add("css", 6);
+
+    // JavaScript / TypeScript
+    const jsDecl = countMatches(/\b(?:const|let|var)\s+[a-zA-Z_$]\w*\s*(?::[^=]+)?=/g, 4);
+    if (jsDecl > 0) {
+        add("javascript", jsDecl * 3);
+        add("typescript", jsDecl * 3);
+    }
+    if (/=>\s*(?:\{|\()/.test(text)) {
+        add("javascript", 4);
+        add("typescript", 4);
+    }
+    if (/\b(?:console\.(?:log|warn|error)|document\.(?:querySelector|getElementById|createElement)|module\.exports|export\s+(?:default\s+)?(?:function|const|class)|require\s*\(['"])/.test(text)) {
+        add("javascript", 6);
+        add("typescript", 5);
+    }
+    const tsStrong = countMatches(/\b(?:interface\s+[A-Z]\w*|type\s+[A-Z]\w*\s*=|implements\s+\w+|:\s*(?:string|number|boolean|void|any|unknown|never|Record<|Promise<|Array<))/g, 4);
+    if (tsStrong > 0) {
+        add("typescript", tsStrong * 6);
+        add("javascript", -2);
+    }
+
+    // Rust
+    const rustStrong = countMatches(/\b(?:fn\s+\w+\s*(?:<[^>]+>)?\s*\(|let\s+mut\b|pub\s+(?:fn|struct|enum|mod|trait)\b|impl(?:<[^>]+>)?\s+\w+|println!\s*\(|match\s+\w+\s*\{)/g, 4);
+    if (rustStrong > 0) add("rust", rustStrong * 6);
+
+    // Go
+    const goStrong = countMatches(/(?:^\s*package\s+[a-z]\w*\s*$|\bfunc\s+(?:\([^)]+\)\s*)?\w+\s*\(|\bfmt\.Print(?:ln|f)?\s*\(|\bdefer\s+)/gm, 4);
+    if (goStrong > 0) add("go", goStrong * 6);
+
+    // Java / C#
+    if (/\bpublic\s+(?:class|interface|enum)\s+\w+/.test(text) && /\bSystem\.out\.println\b/.test(text)) add("java", 10);
+    if (/\bpublic\s+static\s+void\s+main\s*\(\s*String/.test(text)) add("java", 10);
+    if (/\busing\s+System(?:\.\w+)*\s*;/.test(text) || /\bConsole\.Write(?:Line)?\s*\(/.test(text)) add("csharp", 10);
+
+    // LaTeX
+    const texHits = countMatches(/\\(?:documentclass|usepackage|begin\{|end\{|section\{|subsection\{|frac\{)/g, 3);
+    if (texHits > 0) add("latex", texHits * 6);
+
+    // YAML (including ROS 2 parameter YAML)
+    if (pyDef === 0 && pyClass === 0 && cInclude === 0 && xmlTagHits === 0 && htmlTagHits === 0 && semiLines === 0) {
+        if (/^\s*---\s*$/m.test(text)) add("yaml", 4);
+        if (/^\s*(?:\/\*\*|ros__parameters)\s*:/m.test(text)) add("yaml", 9);
+        const yamlKeyLines = countMatches(/^\s*(?:-\s+)?[a-zA-Z0-9_./*-]+:\s*(?:[^:\n{}]+|$)/gm, 6);
+        const yamlListLines = countMatches(/^\s+-\s+\S+/gm, 4);
+        if (yamlKeyLines >= 2) {
+            add("yaml", Math.min(yamlKeyLines, 5) * 3 + Math.min(yamlListLines, 2) * 2);
+        }
+    }
+
+    // TOML / INI
+    const iniHeaders = countMatches(/^\s*\[[A-Za-z0-9_.-]+\]\s*$/gm, 3);
+    const kvAssigns = countMatches(/^\s*[A-Za-z0-9_.-]+\s*=\s*\S+/gm, 5);
+    if (iniHeaders > 0 && kvAssigns > 0) {
+        if (/^\s*[A-Za-z0-9_.-]+\s*=\s*(?:"[^"]*"|'[^']*'|true|false|\[)/m.test(text)) {
+            add("toml", 8 + iniHeaders * 2);
+        } else {
+            add("ini", 8 + iniHeaders * 2);
+        }
+    }
+
+    let bestLang = "";
+    let bestScore = 0;
+    for (const [lang, score] of Object.entries(scores)) {
+        if (score > bestScore) {
+            bestScore = score;
+            bestLang = lang;
+        }
+    }
+    return bestScore >= 5 ? bestLang : "";
+};
+
 const normalizeThemePreset = (value) => (
     Object.prototype.hasOwnProperty.call(THEME_PRESETS, value) ? value : DEFAULT_THEME_PRESET
 );
@@ -274,8 +493,8 @@ const normalizeCode = (text) => {
     return code;
 };
 const makeCodeSignature = (info) => `${normalizeLangKey(info.langRaw)}\u0000${info.code}`;
-const makeKey = (info, preset, foldEnabled) => (
-    `${normalizeThemePreset(preset)}\u0000${foldEnabled ? "1" : "0"}\u0000${normalizeLangKey(info.langRaw)}\u0000${info.wrap ? "1" : "0"}\u0000${info.code}`
+const makeKey = (info, preset, foldEnabled, autoDetectLang) => (
+    `${normalizeThemePreset(preset)}\u0000${foldEnabled ? "1" : "0"}\u0000${autoDetectLang ? "1" : "0"}\u0000${normalizeLangKey(info.langRaw)}\u0000${info.wrap ? "1" : "0"}\u0000${info.code}`
 );
 const replaceTemplate = (template, vars) => String(template || "").replace(/\$\{(\w+)\}/g, (_, k) => (
     Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : ""
@@ -580,6 +799,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
                 if (typeof data.fixPastedCodeBlocks === "boolean") {
                     this.settings.fixPastedCodeBlocks = data.fixPastedCodeBlocks;
                 }
+                if (typeof data.autoDetectLang === "boolean") {
+                    this.settings.autoDetectLang = data.autoDetectLang;
+                }
             }
         } catch (error) {
             console.warn(`[${this.name}] load settings failed`, error);
@@ -594,6 +816,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             foldEnabled: !!this.settings.foldEnabled,
             autoFoldLines: normalizeAutoFoldLines(this.settings.autoFoldLines),
             fixPastedCodeBlocks: !!this.settings.fixPastedCodeBlocks,
+            autoDetectLang: !!this.settings.autoDetectLang,
         };
         Promise.resolve(this.saveData(SETTINGS_FILE, data)).catch((error) => {
             console.error(`[${this.name}] save settings failed`, error);
@@ -841,6 +1064,19 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
                 title: this.i18n.autoFoldLines || "Auto-fold threshold (lines)",
                 description: this.i18n.autoFoldLinesDesc || "",
                 actionElement: autoFoldInput,
+            });
+
+            this.setting.addItem({
+                title: this.i18n.autoDetectLang || "Auto-detect language when unspecified",
+                description: this.i18n.autoDetectLangDesc || "",
+                actionElement: this._createCheckbox(this.settings.autoDetectLang, (checked) => {
+                    if (this.disposed || this.settings.autoDetectLang === checked) {
+                        return;
+                    }
+                    this.settings.autoDetectLang = checked;
+                    this._saveSettings();
+                    this._applySettings();
+                }),
             });
 
             this.setting.addItem({
@@ -1282,7 +1518,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
                 existing.status = "idle";
                 continue;
             }
-            const key = makeKey(info, this.settings.themePreset, this.settings.foldEnabled);
+            const key = makeKey(info, this.settings.themePreset, this.settings.foldEnabled, this.settings.autoDetectLang);
             if (existing.status === "ready" && existing.key === key && existing.previewEl &&
                 existing.previewEl.isConnected && block.classList.contains(BLOCK_CLASS)) {
                 this._copyNativeTypography(info, existing.previewEl);
@@ -1895,7 +2131,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!info) {
             return;
         }
-        const key = makeKey(info, this.settings.themePreset, this.settings.foldEnabled);
+        const key = makeKey(info, this.settings.themePreset, this.settings.foldEnabled, this.settings.autoDetectLang);
         if (!force && state.key === key && state.status === "ready" && state.previewEl &&
             state.previewEl.isConnected && block.classList.contains(BLOCK_CLASS)) {
             return;
@@ -1973,9 +2209,19 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!info) {
             return;
         }
-        const key = makeKey(info, this.settings.themePreset, this.settings.foldEnabled);
+        const key = makeKey(info, this.settings.themePreset, this.settings.foldEnabled, this.settings.autoDetectLang);
         state.pendingKey = key;
-        const langKey = normalizeLangKey(info.langRaw);
+        const rawLangKey = normalizeLangKey(info.langRaw);
+        let effectiveLangRaw = info.langRaw;
+        let detectedLang = "";
+        if (!rawLangKey && this.settings.autoDetectLang) {
+            const guessed = detectCodeLanguage(info.code);
+            if (guessed) {
+                effectiveLangRaw = guessed;
+                detectedLang = guessed;
+            }
+        }
+        const langKey = normalizeLangKey(effectiveLangRaw);
         const preset = this._getThemePreset();
 
         if (PLAIN_LANGUAGES.has(langKey)) {
@@ -2006,21 +2252,21 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!latest) {
             return;
         }
-        const latestKey = makeKey(latest, this.settings.themePreset, this.settings.foldEnabled);
+        const latestKey = makeKey(latest, this.settings.themePreset, this.settings.foldEnabled, this.settings.autoDetectLang);
         if (latestKey !== key) {
             state.pendingKey = latestKey;
             state.needsRender = true;
             return;
         }
         let isCdnShiki = this.shikiSource === "cdn";
-        let shikiLang = this._resolveShikiLanguage(shiki, latest.langRaw);
+        let shikiLang = this._resolveShikiLanguage(shiki, effectiveLangRaw);
         if (!shikiLang) {
             let cdnShiki;
             try {
                 cdnShiki = await this._loadCdnShiki();
             } catch (error) {
                 if (!this.disposed) {
-                    console.warn(`[${this.name}] online Shiki fallback failed for "${latest.langRaw}"`, error);
+                    console.warn(`[${this.name}] online Shiki fallback failed for "${effectiveLangRaw}"`, error);
                     this._markInactive(block, state, key, "failed");
                 }
                 return;
@@ -2033,7 +2279,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             if (!afterCdn) {
                 return;
             }
-            const afterCdnKey = makeKey(afterCdn, this.settings.themePreset, this.settings.foldEnabled);
+            const afterCdnKey = makeKey(afterCdn, this.settings.themePreset, this.settings.foldEnabled, this.settings.autoDetectLang);
             if (afterCdnKey !== key) {
                 state.pendingKey = afterCdnKey;
                 state.needsRender = true;
@@ -2041,7 +2287,7 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
             }
             shiki = cdnShiki;
             isCdnShiki = true;
-            shikiLang = this._resolveShikiLanguage(shiki, afterCdn.langRaw);
+            shikiLang = this._resolveShikiLanguage(shiki, effectiveLangRaw);
             if (!shikiLang) {
                 this._markInactive(block, state, key, "unsupported");
                 return;
@@ -2066,14 +2312,14 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
                     });
                 } catch (fallbackError) {
                     if (!this.disposed) {
-                        console.warn(`[${this.name}] Shiki highlight failed for "${latest.langRaw}"`, fallbackError);
+                        console.warn(`[${this.name}] Shiki highlight failed for "${effectiveLangRaw}"`, fallbackError);
                         this._markInactive(block, state, key, "failed");
                     }
                     return;
                 }
             } else {
                 if (!this.disposed) {
-                    console.warn(`[${this.name}] Shiki highlight failed for "${latest.langRaw}"`, error);
+                    console.warn(`[${this.name}] Shiki highlight failed for "${effectiveLangRaw}"`, error);
                     this._markInactive(block, state, key, "failed");
                 }
                 return;
@@ -2087,15 +2333,16 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         if (!after) {
             return;
         }
-        const afterKey = makeKey(after, this.settings.themePreset, this.settings.foldEnabled);
+        const afterKey = makeKey(after, this.settings.themePreset, this.settings.foldEnabled, this.settings.autoDetectLang);
         if (afterKey !== key) {
             state.pendingKey = afterKey;
             state.needsRender = true;
             return;
         }
+        const effectiveInfo = detectedLang ? {...after, langRaw: effectiveLangRaw, detectedLang} : after;
         let built;
         try {
-            built = this._buildPreviewFromShikiHtml(html, after, preset);
+            built = this._buildPreviewFromShikiHtml(html, effectiveInfo, preset);
         } catch (error) {
             console.warn(`[${this.name}] parse Shiki output failed`, error);
             this._markInactive(block, state, key, "failed");
@@ -2289,6 +2536,9 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         preview.setAttribute("contenteditable", "false");
         preview.setAttribute("data-shiki-preview", "1");
         preview.setAttribute("data-preset", normalizeThemePreset(this.settings.themePreset));
+        if (info && info.detectedLang) {
+            preview.setAttribute("data-detected-lang", info.detectedLang);
+        }
         preview.setAttribute("role", "group");
         preview.setAttribute("aria-label", this.i18n.previewAriaLabel || "Shiki code preview");
         preview.setAttribute("data-wrap", info && info.wrap ? "true" : "false");
@@ -3272,3 +3522,5 @@ module.exports = class ShikiCodePreviewPlugin extends Plugin {
         return parts.join(" · ");
     }
 };
+
+module.exports.detectCodeLanguage = detectCodeLanguage;

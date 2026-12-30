@@ -2,7 +2,7 @@
 
 为思源笔记桌面端代码块提供 **Shiki 只读语法高亮预览**，内置 **新版（Antigravity 高区分风格）** 与 **原版（GitHub Light Default / VS Code Dark+）** 两套明暗双主题规则，支持随心切换，并提供**整块折叠/展开**与**函数/类/块级折叠**能力。
 
-当前版本：`0.2.5`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
+当前版本：`0.2.6`，最低思源版本：`3.9.0`，仅声明桌面端（`desktop`）前端。
 
 ## 功能
 
@@ -14,6 +14,7 @@
   - **整块折叠/展开**：超过阈值的长代码块自动折叠（默认 `20` 行，可在设置中调整或设为 `0` 关闭自动折叠），底部显示渐变与「展开全部代码」操作条；展开后底部同样提供同风格的「收起代码块」操作条，读完直接一键收起，无需滚回代码块顶部。
   - **局部结构折叠**：在代码行左侧提供折叠箭头（`▾` / `▸`），支持按缩进（Python/YAML 等）和括号块（JS/TS/C/C++/Java/Go/Rust/JSON 等）折叠函数、类或分支，并显示可点击展开的「已折叠 N 行」标签。
   - 点击代码正文进入原生编辑时自动展开全部代码，不干扰原生编辑体验。
+- **未指定语言自动识别**：当代码块未填写语言标签时，纯离线自动识别 Python、Bash/Shell、C/C++、XML/URDF/Launch、HTML、YAML、JSON、TOML/INI、CMake、Makefile、Dockerfile、SQL、CSS、JS/TS、Rust、Go、Java、C#、PowerShell、LaTeX、Diff 等常见语言并直接应用 Shiki 高亮与代码折叠（可在设置中开关，明确标为 `text`/`plaintext` 时仍保持纯文本）。
 - **内置常用语言离线运行时**：插件包的 `vendor/` 目录包含 Shiki 4.7.0 核心、Oniguruma WASM、4 套明暗主题与 35 种常用语言语法，**断网也能正常使用 Shiki 高亮**：
   - Python、JavaScript、TypeScript、JSX、TSX、C、C++、Java、Go、Rust、JSON、YAML、XML、HTML、CSS、Shell/Bash、Markdown、SQL、C#、Kotlin、Lua、PHP、Ruby、Swift、PowerShell、Dockerfile、Diff、INI、TOML、Makefile、CMake、LaTeX、R、Objective-C、Objective-C++。
 - **无侵入只读预览**：点击预览中的某一行即可回到思源原生编辑并尽量定位光标；光标移出、点击其他区域、窗口失焦或按 `Esc` 后自动恢复 Shiki 预览。思源原生复制、语言菜单、保存、撤销均保持可用。
